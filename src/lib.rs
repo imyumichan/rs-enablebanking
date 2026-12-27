@@ -85,3 +85,7 @@ pub use crate::types::{
     EntryReference, Iban, IdentificationHash, TransactionHandle,
 };
 pub use crate::wire::describe_payload_shape;
+
+#[cfg(all(doctest, feature = "http", feature = "local-jwt"))]
+#[doc = include_str!("../docs/getting-started.md")]
+mod getting_started_doctest {}

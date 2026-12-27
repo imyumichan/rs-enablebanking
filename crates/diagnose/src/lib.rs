@@ -66,7 +66,7 @@ impl Default for GlobalConfig {
     }
 }
 
-/// Entry point accepting CLI arguments (excluding argv[0]) and writing stdout/stderr.
+/// Entry point accepting CLI arguments (excluding `argv[0]`) and writing stdout/stderr.
 pub async fn run_cli<W1: Write, W2: Write>(
     args: &[String],
     stdout: &mut W1,

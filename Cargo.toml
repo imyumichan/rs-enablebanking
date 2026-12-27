@@ -9,6 +9,7 @@ edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 description = "Pure-Rust Enable Banking (PSD2 AIS) client library with pluggable key custody and ASPSP quirk resilience"
+readme = "README.md"
 repository = "https://github.com/imyumichan/rs-enablebanking"
 documentation = "https://docs.rs/rs-enablebanking"
 keywords = ["enablebanking", "open-banking", "psd2", "banking", "ais"]
