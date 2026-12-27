@@ -17,6 +17,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use thiserror::Error;
 
+use crate::auth::AuthTokenError;
 use crate::wire::{define_wire_enum, opt_empty_str_as_none};
 
 /// Convenience result alias for `rs-enablebanking` operations.
@@ -388,7 +389,7 @@ pub enum Error {
 
     /// Authentication token provider failed to produce a valid Bearer JWT.
     #[error("auth token error: {0}")]
-    AuthToken(String),
+    AuthToken(#[from] AuthTokenError),
 
     /// Caller supplied invalid configuration, identifier, or request parameter.
     #[error("invalid configuration: {0}")]
