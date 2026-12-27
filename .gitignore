@@ -1,0 +1,14 @@
+/target
+Cargo.lock
+.DS_Store
+*.pem
+*.key
+*.p8
+*.der
+.env
+.env.*
+*.session.json
+*.pending.json
+*.trace.json
+*.private.json
+local-*.json

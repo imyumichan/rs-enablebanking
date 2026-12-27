@@ -1,0 +1,36 @@
+[advisories]
+version = 2
+ignore = []
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CDLA-Permissive-2.0",
+    "MPL-2.0",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Allow path-only workspace dev/unpublished deps while still denying external "*" wildcards and publishable non-dev path deps.
+allow-wildcard-paths = true
+deny = [
+    { crate = "openssl", reason = "Pure-Rust TLS via rustls is required; OpenSSL is forbidden." },
+    { crate = "openssl-sys", reason = "Pure-Rust TLS via rustls is required; OpenSSL is forbidden." },
+    { crate = "native-tls", reason = "Pure-Rust TLS via rustls is required." },
+    { crate = "aws-lc-rs", reason = "Requires C/CMake/NASM toolchain; pure-Rust rsa 0.10 is used instead." },
+    { crate = "aws-lc-sys", reason = "Requires C/CMake/NASM toolchain; forbidden for clean cross-compilation." },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

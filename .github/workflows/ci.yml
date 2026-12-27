@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: "Lint, Docs & Policy"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: "Workspace: Check formatting"
+        run: cargo fmt --all -- --check
+
+      - name: "Core: Clippy (--no-default-features)"
+        run: cargo clippy -p rs-enablebanking --no-default-features -- -D warnings
+
+      - name: "Core: Clippy (default features: http)"
+        run: cargo clippy -p rs-enablebanking -- -D warnings
+
+      - name: "Core: Clippy (--no-default-features --features local-jwt)"
+        run: cargo clippy -p rs-enablebanking --no-default-features --features local-jwt -- -D warnings
+
+      - name: "Workspace: Clippy (all targets & features)"
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      - name: "Docs: Rustdoc (--no-default-features)"
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --workspace --no-deps --no-default-features
+
+      - name: "Docs: Rustdoc (--all-features)"
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --workspace --no-deps --all-features
+
+      - name: "Policy: Enforce deny.toml (licenses, crypto/TLS bans, sources, advisories)"
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+          arguments: --all-features
+
+      - name: "Package: Verify publishable file list"
+        run: cargo package -p rs-enablebanking --list
+
+  test:
+    name: "Test (${{ matrix.os }})"
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: "Core: Test sans-I/O (--no-default-features)"
+        run: cargo test --workspace --no-default-features
+
+      - name: "Core: Test default features (http)"
+        run: cargo test --workspace
+
+      - name: "Core: Test pure-Rust local-jwt (--no-default-features --features local-jwt)"
+        run: cargo test --workspace --no-default-features --features local-jwt
+
+      - name: "Workspace: Test all features (--all-features)"
+        run: cargo test --workspace --all-features
+
+      - name: "Workspace: Doctests (--all-features)"
+        run: cargo test --workspace --doc --all-features
