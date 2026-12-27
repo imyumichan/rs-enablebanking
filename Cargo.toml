@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/mockserver"]
+members = [".", "crates/mockserver", "crates/diagnose"]
 resolver = "3"
 
 [package]
@@ -19,9 +19,18 @@ exclude = [
     "deny.toml",
     "CONTRIBUTING.md",
     "AGENTS.md",
+    "scripts/",
     "tests/",
     "*.json",
 ]
+
+[[example]]
+name = "sandbox_smoke"
+required-features = ["http", "local-jwt"]
+
+[[example]]
+name = "custom_token_provider"
+required-features = ["http"]
 
 [package.metadata.docs.rs]
 all-features = true
