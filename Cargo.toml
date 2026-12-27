@@ -1,5 +1,5 @@
 [workspace]
-members = ["."]
+members = [".", "crates/mockserver"]
 resolver = "3"
 
 [package]
@@ -47,5 +47,6 @@ url = "2"
 zeroize = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
+mockserver = { path = "crates/mockserver" }
 proptest = "1"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "net", "io-util"] }
