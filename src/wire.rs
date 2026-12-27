@@ -13,6 +13,7 @@ use std::marker::PhantomData;
 
 use jiff::Timestamp;
 use jiff::civil::{Date, DateTime};
+use rust_decimal::Decimal;
 use serde::de::{self, Deserializer, IntoDeserializer, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -406,6 +407,65 @@ fn format_counted_array(element_shape: &str, len: usize) -> String {
     } else {
         format!("[{element_shape} x {len}]")
     }
+}
+
+/// Deserialize an optional exact [`Decimal`] that may arrive on the wire as a JSON string,
+/// integer, floating-point number, empty string, or `null`.
+pub fn opt_decimal_str_or_num<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<Decimal>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct DecimalOrStrVisitor;
+
+    impl<'de> Visitor<'de> for DecimalOrStrVisitor {
+        type Value = Option<Decimal>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a decimal string, number, or null")
+        }
+
+        fn visit_none<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_unit<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_some<D: Deserializer<'de>>(
+            self,
+            deserializer: D,
+        ) -> std::result::Result<Self::Value, D::Error> {
+            deserializer.deserialize_any(self)
+        }
+
+        fn visit_str<E: de::Error>(self, v: &str) -> std::result::Result<Self::Value, E> {
+            let trimmed = v.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            trimmed
+                .parse::<Decimal>()
+                .map(Some)
+                .map_err(de::Error::custom)
+        }
+
+        fn visit_i64<E: de::Error>(self, v: i64) -> std::result::Result<Self::Value, E> {
+            Ok(Some(Decimal::from(v)))
+        }
+
+        fn visit_u64<E: de::Error>(self, v: u64) -> std::result::Result<Self::Value, E> {
+            Ok(Some(Decimal::from(v)))
+        }
+
+        fn visit_f64<E: de::Error>(self, v: f64) -> std::result::Result<Self::Value, E> {
+            Decimal::try_from(v).map(Some).map_err(de::Error::custom)
+        }
+    }
+
+    deserializer.deserialize_any(DecimalOrStrVisitor)
 }
 
 /// Ensure `Serialize` import is used cleanly across wire module consumers.

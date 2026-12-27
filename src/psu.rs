@@ -10,6 +10,7 @@
 use std::fmt;
 
 use crate::error::{Error, Result};
+use crate::models::aspsp::AspspData;
 
 /// Canonical header name for the PSU IP address (`Psu-Ip-Address`).
 pub const PSU_IP_ADDRESS: &str = "Psu-Ip-Address";
@@ -179,6 +180,12 @@ impl PsuHeaders {
             .into_iter()
             .filter_map(|(name, value)| value.as_ref().map(|v| (name.to_owned(), v.clone())))
             .collect()
+    }
+
+    /// Validate this header set against an [`AspspData`]'s `required_psu_headers` using
+    /// Enable Banking's all-or-nothing rule.
+    pub fn validate_for_aspsp(&self, aspsp: &AspspData) -> Result<PsuMode> {
+        self.validate_required_headers(&aspsp.required_psu_headers)
     }
 
     /// Validate this header set against an ASPSP's `required_psu_headers` list using
