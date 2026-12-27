@@ -59,7 +59,7 @@ cargo run -p enablebanking-diagnose -- auth-complete \
   --callback "https://app.example.test/callback?code=...&state=..." \
   --session-out ./session.json
 
-# 5. Fetch all balances & normalized transactions (optionally with --json for Python/autorent)
+# 5. Fetch all balances & normalized transactions (optionally with --json for Python/scripts)
 cargo run -p enablebanking-diagnose -- --json fetch-all \
   --session ./session.json --from 2026-12-01 --status BOOK
 ```

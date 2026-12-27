@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Zero-dependency Python subprocess bridge for `enablebanking-diagnose --json`.
 
-Enables Python applications (such as `autorent`) to verify live banks and fetch
-normalized balances + quirk-safe transactions directly through `rs-enablebanking`
-without duplicating RS256 signing, pagination, or European ASPSP quirk logic.
+Enables Python applications to verify live banks and fetch normalized balances +
+quirk-safe transactions directly through `rs-enablebanking` without duplicating RS256
+signing, pagination, or European ASPSP quirk logic.
 
 All credentials are passed via environment variables (`ENABLEBANKING_APP_ID`,
 `ENABLEBANKING_PRIVATE_KEY_PATH`) and never hardcoded.

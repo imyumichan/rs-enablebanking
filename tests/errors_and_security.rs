@@ -335,6 +335,115 @@ fn canary_zero_leak_redaction_across_debug_display_errors_and_shape() {
     }
 }
 
+#[test]
+fn canary_zero_leak_in_captured_tracing_events_on_request_and_decode_failure() {
+    use std::sync::{Arc, Mutex};
+
+    use mockserver::{ForcedResponse, MockServer};
+    use rs_enablebanking::{AuthTokenError, BoxFuture, Client, PsuHeaders, TokenProvider};
+    use tracing::field::{Field, Visit};
+    use tracing::{Event, Id, Metadata, Subscriber};
+
+    const TRACE_CANARY_JWT: &str = "TRACE_CANARY_JWT_SECRET";
+    const TRACE_CANARY_IBAN: &str = "XX99TRACECANARYIBAN01";
+    const TRACE_CANARY_NAME: &str = "TRACE_CANARY_HOLDER_NAME";
+    const TRACE_CANARY_IP: &str = "198.51.100.222";
+
+    struct CapturingSubscriber {
+        captured: Arc<Mutex<Vec<String>>>,
+    }
+
+    struct StringVisitor(String);
+
+    impl Visit for StringVisitor {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            use std::fmt::Write;
+            let _ = write!(&mut self.0, "{}={value:?} ", field.name());
+        }
+    }
+
+    impl Subscriber for CapturingSubscriber {
+        fn enabled(&self, _metadata: &Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _span: &tracing::span::Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+        fn record(&self, _span: &Id, _values: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _span: &Id, _follows: &Id) {}
+        fn event(&self, event: &Event<'_>) {
+            let mut visitor = StringVisitor(String::new());
+            event.record(&mut visitor);
+            self.captured.lock().unwrap().push(visitor.0);
+        }
+        fn enter(&self, _span: &Id) {}
+        fn exit(&self, _span: &Id) {}
+    }
+
+    struct CanaryJwtProvider;
+    impl TokenProvider for CanaryJwtProvider {
+        fn bearer_token<'a>(
+            &'a self,
+        ) -> BoxFuture<'a, std::result::Result<BearerToken, AuthTokenError>> {
+            Box::pin(async {
+                BearerToken::new(TRACE_CANARY_JWT)
+                    .map_err(|e| AuthTokenError::Provider(e.to_string()))
+            })
+        }
+    }
+
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let subscriber = CapturingSubscriber {
+        captured: captured.clone(),
+    };
+    let dispatch = tracing::Dispatch::new(subscriber);
+
+    let server = MockServer::new();
+    // Force a malformed-schema JSON payload containing PII canaries so decode_json logs
+    // its structural shape via tracing::debug!
+    server.push_forced_response(ForcedResponse {
+        status: 200,
+        headers: vec![("Content-Type".into(), "application/json".into())],
+        body: serde_json::to_vec(&json!({
+            "unexpected_iban": TRACE_CANARY_IBAN,
+            "unexpected_name": TRACE_CANARY_NAME
+        }))
+        .unwrap(),
+    });
+
+    let client = Client::builder(Arc::new(CanaryJwtProvider))
+        .transport(Arc::new(server))
+        .build()
+        .unwrap();
+    let psu = PsuHeaders::new().ip_address(TRACE_CANARY_IP).unwrap();
+    let uid = rs_enablebanking::AccountUid::new("aaaa0001-0000-4000-8000-000000000001").unwrap();
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let result = tracing::dispatcher::with_default(&dispatch, || {
+        rt.block_on(client.account_details(&uid, &psu))
+    });
+    assert!(matches!(result, Err(Error::InvalidResponse(_))));
+
+    let logs = captured.lock().unwrap().join("\n");
+    assert!(
+        logs.contains("unexpected_iban: str"),
+        "expected structural shape log, got: {logs}"
+    );
+    for canary in [
+        TRACE_CANARY_JWT,
+        TRACE_CANARY_IBAN,
+        TRACE_CANARY_NAME,
+        TRACE_CANARY_IP,
+    ] {
+        assert!(
+            !logs.contains(canary),
+            "CANARY LEAKED IN TRACING LOGS: '{canary}' in {logs}"
+        );
+    }
+}
+
 #[cfg(feature = "http")]
 #[tokio::test]
 async fn http_transport_blocks_insecure_remote_urls_and_307_redirects() {
@@ -398,6 +507,24 @@ async fn http_transport_blocks_insecure_remote_urls_and_307_redirects() {
     }
     // Confirm only the single initial request was ever made (redirect was NOT followed)
     assert_eq!(server.recorded_requests().len(), 1);
+
+    // 3. Oversized response body is rejected with ResponseSizeExceeded
+    let tiny_transport = HttpTransport::builder()
+        .allow_insecure_loopback_for_tests(true)
+        .max_response_bytes(32)
+        .build()
+        .unwrap();
+    let oversized_err = tiny_transport
+        .send(HttpRequest {
+            method: HttpMethod::Get,
+            url: format!("{}/application", running.base_url()),
+            authorization: Some(BearerToken::new("jwt-size-test").unwrap()),
+            headers: Vec::new(),
+            body: None,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(oversized_err.kind, TransportErrorKind::ResponseSizeExceeded);
 }
 
 proptest! {

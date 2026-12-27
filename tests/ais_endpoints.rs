@@ -372,6 +372,28 @@ async fn empty_accounts_restricted_app_and_cross_session_reconciliation() {
 }
 
 #[test]
+fn compute_valid_until_is_dst_proof_across_autumn_fallback_boundary() {
+    // 2026-08-01 + 90 days crosses Europe/Berlin autumn DST fallback (2026-10-25).
+    // Pure-UTC arithmetic MUST stay <= now + maximum_consent_validity (7_776_000s).
+    let aspsp: rs_enablebanking::AspspData = serde_json::from_value(serde_json::json!({
+        "name": "DST Test Bank",
+        "country": "DE",
+        "maximum_consent_validity": 7_776_000
+    }))
+    .unwrap();
+    let summer_now: Timestamp = "2026-08-01T12:00:00Z".parse().unwrap();
+    let valid_until =
+        compute_valid_until(&aspsp, summer_now, SignedDuration::from_hours(1)).unwrap();
+    let delta_secs = valid_until.as_second() - summer_now.as_second();
+    assert_eq!(delta_secs, 7_776_000 - 3600);
+    assert!(delta_secs <= aspsp.maximum_consent_validity);
+
+    // Negative safety margin or margin >= max_validity rejected
+    assert!(compute_valid_until(&aspsp, summer_now, SignedDuration::from_secs(-1)).is_err());
+    assert!(compute_valid_until(&aspsp, summer_now, SignedDuration::from_secs(7_776_000)).is_err());
+}
+
+#[test]
 fn psu_headers_reject_control_characters_and_invalid_geo_coordinates() {
     assert!(
         PsuHeaders::new()

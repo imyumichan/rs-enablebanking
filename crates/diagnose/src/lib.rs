@@ -2,8 +2,8 @@
 //!
 //! Built strictly on `rs-enablebanking`'s public API. Supports human-readable output and
 //! versioned machine-readable JSON (`--json`, format `"enablebanking-diagnose/1"`) so
-//! external tools (including Python scripts such as `autorent`) can invoke it via
-//! subprocess without embedding private keys or duplicating PSD2 quirk logic.
+//! external tools (including Python scripts) can invoke it via subprocess without
+//! embedding private keys or duplicating PSD2 quirk logic.
 
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used)]
@@ -67,6 +67,11 @@ impl Default for GlobalConfig {
 }
 
 /// Entry point accepting CLI arguments (excluding `argv[0]`) and writing stdout/stderr.
+///
+/// Built strictly on `rs-enablebanking`'s public API. Supports human-readable output and
+/// versioned machine-readable JSON (`--json`, format `"enablebanking-diagnose/1"`) so
+/// external tools (including Python scripts) can invoke it via subprocess without
+/// embedding private keys or duplicating PSD2 quirk logic.
 pub async fn run_cli<W1: Write, W2: Write>(
     args: &[String],
     stdout: &mut W1,
@@ -340,7 +345,10 @@ async fn cmd_auth_start<W1: Write, W2: Write>(
                 idx += 1;
                 safety_hours = next_value(args, idx, "--safety-hours")?
                     .parse::<i64>()
-                    .map_err(|_| "--safety-hours must be a positive integer".to_owned())?;
+                    .map_err(|_| "--safety-hours must be a non-negative integer".to_owned())?;
+                if safety_hours < 0 {
+                    return Err("--safety-hours must be >= 0".to_owned());
+                }
             }
             unknown => return Err(format!("unknown option for auth-start: '{unknown}'")),
         }

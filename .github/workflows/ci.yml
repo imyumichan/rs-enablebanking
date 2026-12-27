@@ -81,13 +81,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: "Core: Test sans-I/O (--no-default-features)"
-        run: cargo test --workspace --no-default-features
+        run: cargo test -p rs-enablebanking --no-default-features
 
       - name: "Core: Test default features (http)"
-        run: cargo test --workspace
+        run: cargo test -p rs-enablebanking
 
       - name: "Core: Test pure-Rust local-jwt (--no-default-features --features local-jwt)"
-        run: cargo test --workspace --no-default-features --features local-jwt
+        run: cargo test -p rs-enablebanking --no-default-features --features local-jwt
 
       - name: "Workspace: Test all features (--all-features)"
         run: cargo test --workspace --all-features

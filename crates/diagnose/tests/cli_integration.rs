@@ -113,7 +113,7 @@ async fn diagnose_cli_runs_full_live_like_workflow_against_loopback_mockserver()
     .await;
     assert_eq!(sess_json["data"]["status"], "AUTHORIZED");
 
-    // 6. `fetch-all` (the exact JSON envelope consumable by Python/autorent)
+    // 6. `fetch-all` (the exact JSON envelope consumable by Python/automation callers)
     let fetch_json = run_json(
         &base_flags,
         &[

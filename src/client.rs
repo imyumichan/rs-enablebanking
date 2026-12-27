@@ -336,7 +336,9 @@ impl Client {
             Err(Error::SessionInvalid { reason, .. }) => {
                 Ok(RevocationOutcome::AlreadyEnded(reason))
             }
-            Err(Error::ResourceNotFound { api }) if api.status() == 404 => {
+            Err(Error::ResourceNotFound { api })
+                if api.status() == 404 && api.error_code().is_none() =>
+            {
                 Ok(RevocationOutcome::AlreadyEnded(SessionEndReason::NotFound))
             }
             Err(other) => Err(other),
@@ -644,6 +646,29 @@ fn decode_json<T: DeserializeOwned>(body: &[u8], route_template: &str) -> Result
             Err(Error::InvalidResponse(format!(
                 "failed to decode response for {route_template}: {err}"
             )))
+        }
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    #[test]
+    fn read_only_route_allowlist_blocks_payment_and_write_routes() {
+        assert!(enforce_read_only_route(HttpMethod::Get, "/application").is_ok());
+        assert!(enforce_read_only_route(HttpMethod::Post, "/auth").is_ok());
+        assert!(enforce_read_only_route(HttpMethod::Delete, "/sessions/{session_id}").is_ok());
+
+        for (method, path) in [
+            (HttpMethod::Post, "/payments"),
+            (HttpMethod::Get, "/payments/{payment_id}"),
+            (HttpMethod::Post, "/payments/{payment_id}/submit"),
+            (HttpMethod::Delete, "/payments/{payment_id}"),
+            (HttpMethod::Post, "/accounts/{account_id}/transactions"),
+        ] {
+            let err = enforce_read_only_route(method, path).unwrap_err();
+            assert!(matches!(err, Error::ReadOnlyViolation { .. }));
         }
     }
 }

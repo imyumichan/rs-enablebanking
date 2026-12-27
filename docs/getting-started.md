@@ -101,7 +101,7 @@ let _client_b = Client::builder(Arc::new(BrokerProvider))
 
 ## 3. Verifying Against a Live Bank or Enable Banking Sandbox
 
-Use the unpublished `enablebanking-diagnose` CLI (or `scripts/enablebanking_cli_bridge.py` from Python tools like `autorent`):
+Use the unpublished `enablebanking-diagnose` CLI (or `scripts/enablebanking_cli_bridge.py` from Python automation tools):
 
 1. Export `ENABLEBANKING_APP_ID` and `ENABLEBANKING_PRIVATE_KEY_PATH` in your local shell (never commit keys or session files).
 2. Run `cargo run -p enablebanking-diagnose -- app` to verify RS256 JWT authentication.
