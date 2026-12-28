@@ -312,9 +312,10 @@ impl Client {
     /// - Returns `Ok(RevocationOutcome::Revoked)` on HTTP `2xx`.
     /// - Returns `Ok(RevocationOutcome::AlreadyEnded(reason))` when Enable Banking reports
     ///   `EXPIRED_SESSION`, `CLOSED_SESSION`, `REVOKED_SESSION`, `SESSION_DOES_NOT_EXIST`,
-    ///   `WRONG_SESSION_STATUS`, or HTTP `404`.
-    /// - Preserves `Err(...)` on `403`, `429`, `5xx`, or transport faults so live consents
-    ///   are never silently dropped locally.
+    ///   `WRONG_SESSION_STATUS`, or bare HTTP `404` (without an `ErrorCode`).
+    /// - Preserves `Err(...)` on coded `404` responses (such as `ACCOUNT_DOES_NOT_EXIST`),
+    ///   `403`, `429`, `5xx`, or transport faults so live consents are never silently dropped
+    ///   locally.
     pub async fn revoke_session(
         &self,
         session_id: &SessionId,

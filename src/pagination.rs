@@ -20,6 +20,7 @@ pub const DEFAULT_MAX_PAGES: usize = 100;
 /// - Banks that reject `date_to` with `400 ASPSP_ERROR` (e.g., VDK Bank BE) work best
 ///   with [`DateRange::From`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TransactionsQuery {
     /// Inclusive UTC civil date range (`All`, `From`, or `Between`).
     pub date_range: DateRange,
@@ -86,6 +87,7 @@ impl TransactionsQuery {
 
 /// Bounds controlling multi-page fetching in [`crate::Client::transactions_all`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PaginationOptions {
     /// Maximum number of pages to fetch before halting with [`Error::PaginationLimitExceeded`].
     ///

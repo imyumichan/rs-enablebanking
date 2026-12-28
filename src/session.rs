@@ -24,18 +24,18 @@ pub enum RevocationOutcome {
     Revoked,
     /// Session had already ended prior to the revocation request (`EXPIRED_SESSION`,
     /// `CLOSED_SESSION`, `REVOKED_SESSION`, `SESSION_DOES_NOT_EXIST`, `WRONG_SESSION_STATUS`,
-    /// or HTTP `404`).
+    /// or bare HTTP `404` without an `ErrorCode`).
     AlreadyEnded(SessionEndReason),
 }
 
-/// Portable, secret-free persisted representation of an authorized Enable Banking session.
+/// Portable persisted representation of an authorized Enable Banking session.
 ///
 /// Captures the full one-time [`AccountResource`] list returned by `POST /sessions` along
 /// with consent validity metadata so callers can check expiry horizons, iterate over
 /// queryable [`AccountUid`]s, and reconcile accounts across 90/180-day consent renewals.
 ///
-/// Never embeds RSA private keys, Bearer JWTs, or OAuth authorization codes. Callers
-/// remain responsible for encrypting persisted session records at rest.
+/// Free of RSA private keys, Bearer JWTs, and OAuth authorization codes, while holding
+/// [`SessionId`] and account PII that callers must encrypt at rest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]

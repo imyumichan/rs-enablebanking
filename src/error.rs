@@ -153,7 +153,7 @@ pub enum SessionEndReason {
     Closed,
     /// Session was revoked by the PSU or ASPSP (`REVOKED_SESSION`).
     Revoked,
-    /// Session does not exist (`SESSION_DOES_NOT_EXIST` or `404` on revocation).
+    /// Session does not exist (`SESSION_DOES_NOT_EXIST` or bare HTTP `404` on revocation).
     NotFound,
     /// Session is in an invalid status (`WRONG_SESSION_STATUS`).
     InvalidStatus,

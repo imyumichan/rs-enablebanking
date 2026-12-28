@@ -184,6 +184,7 @@ pub(crate) struct GetAspspsResponse {
 
 /// Query filter for `GET /aspsps`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct AspspsFilter {
     /// Filter by ISO 3166-1 alpha-2 country code.
     pub country: Option<CountryCode>,

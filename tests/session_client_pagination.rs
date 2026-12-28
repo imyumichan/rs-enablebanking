@@ -720,12 +720,14 @@ async fn transactions_all_rejects_zero_max_pages_via_validate_without_sending_re
         Err(Error::InvalidConfig(_))
     ));
 
-    // Direct struct construction with max_pages: 0 is caught by PaginationOptions::validate()
+    // Mutated options with max_pages = 0 are caught by PaginationOptions::validate()
+    let mut invalid_opts = PaginationOptions::default();
+    invalid_opts.max_pages = 0;
     let err = client
         .transactions_all(
             &uid,
             &TransactionsQuery::default(),
-            PaginationOptions { max_pages: 0 },
+            invalid_opts,
             &PsuHeaders::background(),
         )
         .await
