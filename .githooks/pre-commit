@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+cargo test -p rs-enablebanking --no-default-features
+cargo test -p rs-enablebanking
+cargo test -p rs-enablebanking --no-default-features --features local-jwt
+cargo test --workspace --all-features
+cargo test --workspace --doc --all-features
