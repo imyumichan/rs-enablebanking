@@ -5,6 +5,13 @@ Enables Python applications to verify live banks and fetch normalized balances +
 quirk-safe transactions directly through `rs-enablebanking` without duplicating RS256
 signing, pagination, or European ASPSP quirk logic.
 
+Scope:
+    This bridge intentionally wraps the 6 high-level workflow subcommands
+    (`app`, `aspsps`, `auth-start`, `auth-complete`, `fetch-all`, `revoke`).
+    Callers needing granular subcommands (`session`, `accounts`, `balances`,
+    `transactions`) or advanced CLI flags (`--psu-ip`, `--psu-user-agent`,
+    `--safety-hours`, `--max-pages`) can invoke `enablebanking-diagnose` directly.
+
 All credentials are passed via environment variables (`ENABLEBANKING_APP_ID`,
 `ENABLEBANKING_PRIVATE_KEY_PATH`) and never hardcoded.
 """
@@ -23,7 +30,13 @@ class EnableBankingCliError(RuntimeError):
 
 
 class EnableBankingCliBridge:
-    """Thin wrapper around the `enablebanking-diagnose` binary using `--json`."""
+    """Thin wrapper around the 6 high-level `enablebanking-diagnose --json` workflows.
+
+    Wraps `app`, `aspsps`, `auth-start`, `auth-complete`, `fetch-all`, and `revoke`.
+    For granular `session`, `accounts`, `balances`, or `transactions` queries, or
+    advanced flags (`--psu-ip`, `--psu-user-agent`, `--safety-hours`, `--max-pages`),
+    invoke the `enablebanking-diagnose` binary directly.
+    """
 
     def __init__(
         self,

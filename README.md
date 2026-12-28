@@ -8,7 +8,7 @@ A clean-room, pure-Rust **Enable Banking (PSD2 AIS)** client library with plugga
 
 - **100% Pure-Rust Core & Zero-C Signing:** `#![forbid(unsafe_code)]`, `#![deny(clippy::unwrap_used, clippy::expect_used)]`, `reqwest` + `rustls` (`http` feature, default), and pure-Rust RS256 signing via `rsa 0.10` (`local-jwt` feature, opt-in). Zero `openssl`, `native-tls`, or `aws-lc-rs`.
 - **Pluggable Async `TokenProvider`:** Decouples key custody from the HTTP client — use `LocalRsaTokenProvider` for personal/self-hosted apps, Cloud KMS / HSM signers for SaaS, or remote signing brokers for distributed mobile/desktop apps. Zero process-global state; multiple Enable Banking applications can share one `Transport`.
-- **Compile-Time Read-Only Default:** Implements all 10 read-only AIS & discovery endpoints (`GET /application`, `GET /aspsps`, `POST /auth`, `POST/GET/DELETE /sessions`, `GET /accounts/{uid}/{details,balances,transactions,transactions/{tx_id}}`) with an internal read-only route allowlist and zero `/payments` write code in default builds.
+- **Compile-Time Read-Only Default:** Implements all 10 read-only AIS & discovery endpoints (`GET /application`, `GET /aspsps`, `POST /auth`, `POST /sessions`, `GET/DELETE /sessions/{session_id}`, `GET /accounts/{uid}/{details,balances,transactions,transactions/{tx_id}}`) with an internal read-only route allowlist and zero `/payments` write code in default builds.
 - **Battle-Tested European ASPSP Quirk Resilience:**
   - `#[non_exhaustive]` models & `Unknown(String)` wire enums (plus `"DRBT"` alias for `"DBIT"`).
   - Resilient serde (`null` optionals, empty `""` references, `1970-01-01T...` dates, integer `member_id`, single-or-array additional IDs, outbound zero-`null` JSON).
@@ -44,8 +44,8 @@ export ENABLEBANKING_PRIVATE_KEY_PATH="/path/to/your-private.pem"
 # 1. Verify RS256 JWT auth against GET /application
 cargo run -p enablebanking-diagnose -- app
 
-# 2. Search German AIS ASPSPs
-cargo run -p enablebanking-diagnose -- aspsps --country DE --service AIS --search "Mock"
+# 2. Discover Sandbox Mock ASPSP (or use --country DE for German banks)
+cargo run -p enablebanking-diagnose -- aspsps --country FI --service AIS --search "Mock"
 
 # 3. Start consent & save PendingAuth (mode 0600)
 cargo run -p enablebanking-diagnose -- auth-start \

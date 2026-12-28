@@ -103,7 +103,28 @@ let _client_b = Client::builder(Arc::new(BrokerProvider))
 
 Use the unpublished `enablebanking-diagnose` CLI (or `scripts/enablebanking_cli_bridge.py` from Python automation tools):
 
-1. Export `ENABLEBANKING_APP_ID` and `ENABLEBANKING_PRIVATE_KEY_PATH` in your local shell (never commit keys or session files).
-2. Run `cargo run -p enablebanking-diagnose -- app` to verify RS256 JWT authentication.
-3. Run `auth-start` → open the printed URL in your system browser → paste the redirect URL into `auth-complete --session-out ./local.session.json`.
-4. Run `fetch-all --session ./local.session.json --json` to inspect normalized balances, signed amounts, effective dates, counterparties, fingerprints, and pagination completeness.
+```bash
+# 1. Export credentials in your local shell (never commit keys or session files)
+export ENABLEBANKING_APP_ID="<your-app-uuid>"
+export ENABLEBANKING_PRIVATE_KEY_PATH="/path/to/your-private.pem"
+
+# 2. Verify RS256 JWT authentication against GET /application
+cargo run -p enablebanking-diagnose -- app
+
+# 3. Start consent & persist PendingAuth (mode 0600); open the printed URL in your system browser
+cargo run -p enablebanking-diagnose -- auth-start \
+  --bank "Mock ASPSP" --country FI \
+  --redirect-url "https://app.example.test/callback" \
+  --pending-out ./local.pending.json
+
+# 4. Paste the redirect callback URL into auth-complete to save SessionRecord (mode 0600)
+cargo run -p enablebanking-diagnose -- auth-complete \
+  --pending ./local.pending.json \
+  --callback "https://app.example.test/callback?code=...&state=..." \
+  --session-out ./local.session.json
+
+# 5. Fetch normalized balances, signed amounts, effective dates, counterparties, fingerprints,
+#    and pagination completeness as versioned JSON (global `--json` precedes the subcommand)
+cargo run -p enablebanking-diagnose -- --json fetch-all \
+  --session ./local.session.json
+```
