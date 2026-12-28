@@ -507,7 +507,165 @@ mod http_impl {
         }
         false
     }
+
+    #[cfg(test)]
+    mod unit_tests {
+        use std::error::Error as StdError;
+        use std::fmt;
+
+        use super::{HttpTransport, is_loopback_host, source_chain_contains};
+        use crate::error::TransportErrorKind;
+
+        #[derive(Debug)]
+        struct ChainError {
+            message: &'static str,
+            source: Option<Box<dyn StdError + Send + Sync>>,
+        }
+
+        impl ChainError {
+            fn leaf(message: &'static str) -> Self {
+                Self {
+                    message,
+                    source: None,
+                }
+            }
+
+            fn wrap(message: &'static str, inner: ChainError) -> Self {
+                Self {
+                    message,
+                    source: Some(Box::new(inner)),
+                }
+            }
+        }
+
+        impl fmt::Display for ChainError {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(self.message)
+            }
+        }
+
+        impl StdError for ChainError {
+            fn source(&self) -> Option<&(dyn StdError + 'static)> {
+                self.source
+                    .as_deref()
+                    .map(|err| err as &(dyn StdError + 'static))
+            }
+        }
+
+        #[test]
+        fn is_loopback_host_accepts_only_exact_loopback_hosts() {
+            assert!(is_loopback_host(Some("127.0.0.1")));
+            assert!(is_loopback_host(Some("[::1]")));
+            assert!(is_loopback_host(Some("localhost")));
+            assert!(is_loopback_host(Some("LOCALHOST")));
+
+            assert!(!is_loopback_host(Some("127.0.0.2")));
+            assert!(!is_loopback_host(Some("example.com")));
+            assert!(!is_loopback_host(None));
+        }
+
+        #[test]
+        fn validate_url_rejects_invalid_url() {
+            let transport = HttpTransport::new().unwrap();
+            let err = transport.validate_url("not a url").unwrap_err();
+            assert_eq!(err.kind, TransportErrorKind::InvalidRequest);
+        }
+
+        #[test]
+        fn validate_url_accepts_https_remote_url() {
+            let transport = HttpTransport::new().unwrap();
+            let parsed = transport
+                .validate_url("https://api.enablebanking.com/x")
+                .unwrap();
+            assert_eq!(parsed.scheme(), "https");
+            assert_eq!(parsed.host_str(), Some("api.enablebanking.com"));
+        }
+
+        #[test]
+        fn validate_url_enforces_loopback_opt_in_for_ipv6_and_localhost() {
+            let strict = HttpTransport::new().unwrap();
+            let loopback = HttpTransport::new()
+                .unwrap()
+                .allow_insecure_loopback_for_tests(true);
+
+            for url in ["http://[::1]:8080/x", "http://localhost:8080/x"] {
+                let err = strict.validate_url(url).unwrap_err();
+                assert_eq!(err.kind, TransportErrorKind::InsecureUrl);
+
+                let ok = loopback.validate_url(url).unwrap();
+                assert_eq!(ok.scheme(), "http");
+            }
+        }
+
+        #[test]
+        fn validate_url_rejects_non_loopback_http_and_non_http_schemes_even_with_loopback_opt_in() {
+            let loopback = HttpTransport::new()
+                .unwrap()
+                .allow_insecure_loopback_for_tests(true);
+
+            let remote_http = loopback.validate_url("http://example.com/x").unwrap_err();
+            assert_eq!(remote_http.kind, TransportErrorKind::InsecureUrl);
+
+            let ftp_loopback = loopback.validate_url("ftp://127.0.0.1/x").unwrap_err();
+            assert_eq!(ftp_loopback.kind, TransportErrorKind::InsecureUrl);
+        }
+
+        #[test]
+        fn source_chain_contains_matches_direct_nested_case_insensitive_and_misses() {
+            let direct = ChainError::leaf("tls handshake failure");
+            assert!(source_chain_contains(&direct, &["handshake"]));
+
+            let nested = ChainError::wrap(
+                "request failed",
+                ChainError::wrap(
+                    "connector error",
+                    ChainError::leaf("peer cert rejected: unknown issuer"),
+                ),
+            );
+            assert!(source_chain_contains(&nested, &["unknown issuer"]));
+
+            let mixed_case = ChainError::wrap(
+                "outer",
+                ChainError::leaf("RUSTLS Certificate Validation Error"),
+            );
+            assert!(source_chain_contains(&mixed_case, &["certificate"]));
+
+            let unrelated = ChainError::wrap("outer", ChainError::leaf("connection reset by peer"));
+            assert!(!source_chain_contains(
+                &unrelated,
+                &["tls", "handshake", "dns"]
+            ));
+        }
+    }
 }
 
 #[cfg(feature = "http")]
 pub use http_impl::{HttpTransport, HttpTransportBuilder};
+
+#[cfg(test)]
+mod unit_tests {
+    use super::sanitize_url_for_debug;
+
+    #[test]
+    fn sanitize_url_for_debug_preserves_explicit_port_and_strips_query() {
+        assert_eq!(
+            sanitize_url_for_debug("https://host:8443/path?secret=1"),
+            "https://host:8443/path"
+        );
+    }
+
+    #[test]
+    fn sanitize_url_for_debug_handles_invalid_url() {
+        assert_eq!(sanitize_url_for_debug("not a url"), "<invalid-url>");
+    }
+
+    #[test]
+    fn sanitize_url_for_debug_handles_no_host_url_without_leaking_query() {
+        let sanitized = sanitize_url_for_debug("data:text/plain,abc?secret=canary-payload");
+        assert!(sanitized.contains("<no-host>"));
+        assert!(!sanitized.contains("canary-payload"));
+
+        let plain_data = sanitize_url_for_debug("data:text/plain,abc");
+        assert!(plain_data.contains("<no-host>"));
+    }
+}
