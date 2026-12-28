@@ -2,7 +2,7 @@
 
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 
-A clean-room, pure-Rust **Enable Banking (PSD2 AIS)** client library with pluggable async key custody, compile-time read-only defaults, zero C/CMake/NASM crypto dependencies, non-breaking `#[non_exhaustive]` models, and built-in guards against real-world European ASPSP quirks.
+A clean-room, pure-Rust **Enable Banking (PSD2 AIS)** client library with pluggable async key custody, compile-time read-only defaults, zero-C signing & zero CMake/NASM crypto dependencies, non-breaking `#[non_exhaustive]` models, and built-in guards against real-world European ASPSP quirks.
 
 ## Key Features
 
