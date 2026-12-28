@@ -268,6 +268,49 @@ async fn help_invocations_print_usage_and_succeed() {
             "expected usage text for {case:?}, got: {}",
             out.stdout
         );
+
+        let global_header = out
+            .stdout
+            .lines()
+            .find(|line| line.trim_start().starts_with("GLOBAL OPTIONS"))
+            .unwrap_or_else(|| panic!("missing GLOBAL OPTIONS header in: {}", out.stdout));
+        assert!(
+            global_header.contains("ENABLEBANKING_BASE_URL"),
+            "expected ENABLEBANKING_BASE_URL in GLOBAL OPTIONS header, got: {global_header}"
+        );
+
+        let base_url_line = out
+            .stdout
+            .lines()
+            .find(|line| line.trim_start().starts_with("--base-url"))
+            .unwrap_or_else(|| panic!("missing --base-url line in: {}", out.stdout));
+        assert!(
+            base_url_line.contains("ENABLEBANKING_BASE_URL"),
+            "expected ENABLEBANKING_BASE_URL on --base-url line, got: {base_url_line}"
+        );
+
+        let auth_start_section = out
+            .stdout
+            .split_once("auth-start ")
+            .and_then(|(_, rest)| rest.split_once("auth-complete "))
+            .map(|(section, _)| section)
+            .unwrap_or_else(|| panic!("missing auth-start section in: {}", out.stdout));
+        assert!(
+            auth_start_section.contains("--psu-type")
+                && auth_start_section.contains("--safety-hours"),
+            "expected auth-start usage to document --psu-type and --safety-hours, got: {auth_start_section}"
+        );
+
+        let fetch_all_line = out
+            .stdout
+            .lines()
+            .find(|line| line.trim_start().starts_with("fetch-all "))
+            .unwrap_or_else(|| panic!("missing fetch-all line in: {}", out.stdout));
+        assert!(
+            fetch_all_line.contains("--max-pages"),
+            "expected fetch-all usage to document --max-pages, got: {fetch_all_line}"
+        );
+
         assert!(out.stderr.is_empty());
     }
 }
