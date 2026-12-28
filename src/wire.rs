@@ -14,8 +14,8 @@ use std::marker::PhantomData;
 use jiff::Timestamp;
 use jiff::civil::{Date, DateTime};
 use rust_decimal::Decimal;
+use serde::Deserialize;
 use serde::de::{self, Deserializer, IntoDeserializer, MapAccess, SeqAccess, Visitor};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Maximum recursion depth rendered by [`describe_payload_shape`].
@@ -467,7 +467,3 @@ where
 
     deserializer.deserialize_any(DecimalOrStrVisitor)
 }
-
-/// Ensure `Serialize` import is used cleanly across wire module consumers.
-#[allow(dead_code)]
-fn _assert_wire_traits<T: Serialize>() {}
