@@ -97,6 +97,9 @@ for (uid, _acct) in record.queryable_accounts() {
 ## Documentation & Workspace Tools
 
 - **[Getting Started Guide](docs/getting-started.md):** Complete walkthrough for self-hosted (`local-jwt`), custom KMS/broker `TokenProvider`, and live-bank / sandbox verification.
+- **[Architecture](docs/architecture.md):** 5-layer sans-I/O design, read-only route allowlist, type safety boundaries, and workspace layout.
+- **[Consent Lifecycle & Key Custody](docs/consent-and-key-custody.md):** Custody models, multi-application isolation, DST-proof validity, cross-process `PendingAuth`/`SessionRecord`, account reconciliation, and idempotent revocation.
+- **[Troubleshooting & ASPSP Quirks](docs/troubleshooting.md):** Strict `ErrorCode`-first classification table, European bank quirk remedies, PSU header all-or-nothing rules, and zero-PII `describe_payload_shape`.
 - **[API Reference (docs.rs)](https://docs.rs/rs-enablebanking):** Full rustdoc documentation with feature-flag annotations.
 - **Unpublished Workspace Tools (GitHub repository only, excluded from `.crate` tarballs):**
   - `crates/diagnose` (`enablebanking-diagnose` CLI) & `scripts/enablebanking_cli_bridge.py` (Python `--json` subprocess bridge).

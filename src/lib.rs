@@ -317,6 +317,9 @@ pub use crate::types::{
 pub use crate::wire::describe_payload_shape;
 
 // Compile-check Rust examples in top-level Markdown guides during `cargo test --doc`.
+// Feature gates match each guide's snippets (`consent-and-key-custody.md` and
+// `troubleshooting.md` are pure sans-I/O; `README.md` and `getting-started.md` use
+// `http` + `local-jwt`), so all guides are exercised across CI doctest permutations.
 #[cfg(doctest)]
 mod external_docs {
     #[cfg(all(feature = "http", feature = "local-jwt"))]
@@ -326,4 +329,10 @@ mod external_docs {
     #[cfg(all(feature = "http", feature = "local-jwt"))]
     #[doc = include_str!("../docs/getting-started.md")]
     mod getting_started {}
+
+    #[doc = include_str!("../docs/consent-and-key-custody.md")]
+    mod consent_and_key_custody {}
+
+    #[doc = include_str!("../docs/troubleshooting.md")]
+    mod troubleshooting {}
 }
