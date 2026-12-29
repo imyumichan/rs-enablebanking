@@ -3,6 +3,7 @@
 [![crates.io](https://img.shields.io/crates/v/rs-enablebanking.svg)](https://crates.io/crates/rs-enablebanking)
 [![docs.rs](https://docs.rs/rs-enablebanking/badge.svg)](https://docs.rs/rs-enablebanking)
 [![CI](https://github.com/imyumichan/rs-enablebanking/actions/workflows/ci.yml/badge.svg)](https://github.com/imyumichan/rs-enablebanking/actions/workflows/ci.yml)
+[![Docs](https://github.com/imyumichan/rs-enablebanking/actions/workflows/docs.yml/badge.svg)](https://github.com/imyumichan/rs-enablebanking/actions/workflows/docs.yml)
 [![MSRV: 1.88](https://img.shields.io/badge/MSRV-1.88-blue.svg)](Cargo.toml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green.svg)](#license)
 

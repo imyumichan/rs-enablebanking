@@ -1195,29 +1195,33 @@ fn next_value(args: &[String], idx: usize, flag: &str) -> Result<String, String>
         .ok_or_else(|| format!("missing value for {flag}"))
 }
 
-fn usage_text() -> &'static str {
-    "enablebanking-diagnose — Read-only Enable Banking live-bank & sandbox diagnostic CLI\n\
-     \n\
-     GLOBAL OPTIONS (or env ENABLEBANKING_APP_ID / ENABLEBANKING_PRIVATE_KEY_PATH / ENABLEBANKING_BASE_URL):\n\
-       --app-id <uuid>                Enable Banking Application ID (kid)\n\
-       --key-file <path>              Path to RSA private key PEM (PKCS#8 or PKCS#1)\n\
-       --base-url <url>               API base URL (env: ENABLEBANKING_BASE_URL; default: https://api.enablebanking.com)\n\
-       --json                         Emit machine-readable JSON (format enablebanking-diagnose/1)\n\
-       --psu-ip <ip>                  Optional online-mode Psu-Ip-Address header\n\
-       --psu-user-agent <ua>          Optional online-mode Psu-User-Agent header\n\
-       --allow-insecure-loopback      Allow http://127.0.0.1 for local mockserver tests\n\
-     \n\
-     SUBCOMMANDS:\n\
-       app                            Inspect registered application (GET /application)\n\
-       aspsps [--country DE] [--psu-type personal|business] [--service AIS] [--search <q>]\n\
-       auth-start --bank <name> --country <CC> --redirect-url <https://...> [--psu-type personal|business]\n\
-                  [--safety-hours N] [--pending-out <file>]\n\
-       auth-complete --pending <file> --callback <url-or-query> [--session-out <file>]\n\
-       session --session <file>       Check live session status & expiry horizon\n\
-       accounts --session <file> [--refresh]\n\
-       balances --session <file> [--account-uid <uid>]\n\
-       transactions --session <file> [--account-uid <uid>] [--from YYYY-MM-DD] [--to YYYY-MM-DD]\n\
-                    [--status BOOK|PDNG] [--strategy default|longest] [--max-pages N]\n\
-       fetch-all --session <file> [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--status BOOK] [--max-pages N]\n\
-       revoke --session <file>        Idempotently close/revoke the session"
+/// Return the canonical CLI `--help` usage text.
+#[must_use]
+pub fn usage_text() -> &'static str {
+    concat!(
+        "enablebanking-diagnose — Read-only Enable Banking live-bank & sandbox diagnostic CLI\n",
+        "\n",
+        "GLOBAL OPTIONS (or env ENABLEBANKING_APP_ID / ENABLEBANKING_PRIVATE_KEY_PATH / ENABLEBANKING_BASE_URL):\n",
+        "  --app-id <uuid>                Enable Banking Application ID (kid)\n",
+        "  --key-file <path>              Path to RSA private key PEM (PKCS#8 or PKCS#1)\n",
+        "  --base-url <url>               API base URL (env: ENABLEBANKING_BASE_URL; default: https://api.enablebanking.com)\n",
+        "  --json                         Emit machine-readable JSON (format enablebanking-diagnose/1)\n",
+        "  --psu-ip <ip>                  Optional online-mode Psu-Ip-Address header\n",
+        "  --psu-user-agent <ua>          Optional online-mode Psu-User-Agent header\n",
+        "  --allow-insecure-loopback      Allow http://127.0.0.1 for local mockserver tests\n",
+        "\n",
+        "SUBCOMMANDS:\n",
+        "  app                            Inspect registered application (GET /application)\n",
+        "  aspsps [--country DE] [--psu-type personal|business] [--service AIS] [--search <q>]\n",
+        "  auth-start --bank <name> --country <CC> --redirect-url <https://...> [--psu-type personal|business]\n",
+        "             [--safety-hours N] [--pending-out <file>]\n",
+        "  auth-complete --pending <file> --callback <url-or-query> [--session-out <file>]\n",
+        "  session --session <file>       Check live session status & expiry horizon\n",
+        "  accounts --session <file> [--refresh]\n",
+        "  balances --session <file> [--account-uid <uid>]\n",
+        "  transactions --session <file> [--account-uid <uid>] [--from YYYY-MM-DD] [--to YYYY-MM-DD]\n",
+        "               [--status BOOK|PDNG] [--strategy default|longest] [--max-pages N]\n",
+        "  fetch-all --session <file> [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--status BOOK] [--max-pages N]\n",
+        "  revoke --session <file>        Idempotently close/revoke the session",
+    )
 }

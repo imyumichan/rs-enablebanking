@@ -21,7 +21,7 @@ env:
 
 jobs:
   lint:
-    name: "Lint, Docs & Policy"
+    name: "Lint, Policy & Package"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -47,24 +47,16 @@ jobs:
       - name: "Workspace: Clippy (all targets & features)"
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-      - name: "Docs: Rustdoc (Core --no-default-features)"
-        env:
-          RUSTDOCFLAGS: "-D warnings"
-        run: cargo doc -p rs-enablebanking --no-deps --no-default-features
-
-      - name: "Docs: Rustdoc (--all-features)"
-        env:
-          RUSTDOCFLAGS: "-D warnings"
-        run: cargo doc --workspace --no-deps --all-features
-
       - name: "Policy: Enforce deny.toml (licenses, crypto/TLS bans, sources, advisories)"
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
           arguments: --all-features
 
-      - name: "Package: Verify publishable file list"
-        run: cargo package -p rs-enablebanking --list
+      - name: "Package: Verify publishable file list and build tarball"
+        run: |
+          cargo package -p rs-enablebanking --list
+          cargo package -p rs-enablebanking
 
   test:
     name: "Test (${{ matrix.os }})"
@@ -81,16 +73,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: "Core: Test sans-I/O (--no-default-features)"
-        run: cargo test -p rs-enablebanking --no-default-features
+        run: cargo test -p rs-enablebanking --lib --tests --no-default-features
 
       - name: "Core: Test default features (http)"
-        run: cargo test -p rs-enablebanking
+        run: cargo test -p rs-enablebanking --lib --tests
 
       - name: "Core: Test pure-Rust local-jwt (--no-default-features --features local-jwt)"
-        run: cargo test -p rs-enablebanking --no-default-features --features local-jwt
+        run: cargo test -p rs-enablebanking --lib --tests --no-default-features --features local-jwt
 
       - name: "Workspace: Test all features (--all-features)"
-        run: cargo test --workspace --all-features
-
-      - name: "Workspace: Doctests (--all-features)"
-        run: cargo test --workspace --doc --all-features
+        run: cargo test --workspace --lib --bins --tests --all-features -- --skip doc_check_
