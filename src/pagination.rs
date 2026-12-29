@@ -135,6 +135,42 @@ pub struct TransactionPage {
 }
 
 /// Completeness indicator for a multi-page transaction fetch.
+///
+/// # Examples
+/// ```no_run
+/// use rs_enablebanking::{
+///     AccountUid, Client, DateRange, FetchCompleteness, PaginationOptions, PsuHeaders,
+///     TransactionsQuery,
+/// };
+///
+/// async fn fetch_with_resumption(
+///     client: &Client,
+///     uid: &AccountUid,
+/// ) -> rs_enablebanking::Result<()> {
+///     let query = TransactionsQuery::new(DateRange::All);
+///     let psu = PsuHeaders::background();
+///     let set = client
+///         .transactions_all(uid, &query, PaginationOptions::default(), &psu)
+///         .await?;
+///
+///     // Always safe to persist `set.transactions` (pages 1..=pages_fetched).
+///     match set.completeness {
+///         FetchCompleteness::Complete => {}
+///         FetchCompleteness::PartialFailure {
+///             last_continuation_key: Some(cursor),
+///             error,
+///         } => {
+///             // Later, resume from `cursor` with the exact same `query` and `psu`:
+///             let _next = client
+///                 .transactions_page(uid, &query, Some(&cursor), &psu)
+///                 .await?;
+///             let _ = error;
+///         }
+///         FetchCompleteness::PartialFailure { .. } | _ => {}
+///     }
+///     Ok(())
+/// }
+/// ```
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum FetchCompleteness {

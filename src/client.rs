@@ -105,6 +105,12 @@ impl ClientBuilder {
     }
 
     /// Validate configuration and construct the [`Client`].
+    ///
+    /// # Errors
+    /// - [`Error::InvalidConfig`] if `base_url` is malformed, uses a non-HTTP(S) scheme,
+    ///   lacks a host, or if no custom [`Transport`] was provided when the `http` feature
+    ///   is disabled.
+    /// - [`Error::Transport`] if initializing the default `HttpTransport` fails.
     pub fn build(self) -> Result<Client> {
         let trimmed_base = self.base_url.trim().trim_end_matches('/');
         let base_url = Url::parse(trimmed_base)
@@ -189,6 +195,9 @@ impl Client {
 
     /// Construct a [`Client`] with the default hardened [`HttpTransport`] and
     /// [`DEFAULT_BASE_URL`].
+    ///
+    /// # Errors
+    /// Returns [`Error::Transport`] if initializing `rustls` / [`HttpTransport`] fails.
     #[cfg(feature = "http")]
     #[cfg_attr(docsrs, doc(cfg(feature = "http")))]
     pub fn new(token_provider: Arc<dyn TokenProvider>) -> Result<Self> {
@@ -196,6 +205,10 @@ impl Client {
     }
 
     /// Inspect registered Enable Banking application metadata (`GET /application`).
+    ///
+    /// # Errors
+    /// Returns [`Error::AuthToken`], [`Error::Transport`], [`Error::ApplicationAuth`],
+    /// [`Error::InvalidResponse`], or another classified API [`Error`].
     pub async fn application(&self) -> Result<ApplicationInfo> {
         let response = self
             .execute_json_request(
@@ -211,6 +224,10 @@ impl Client {
     }
 
     /// Discover supported European ASPSPs and their capabilities (`GET /aspsps`).
+    ///
+    /// # Errors
+    /// Returns [`Error::AuthToken`], [`Error::Transport`], [`Error::ApplicationAuth`],
+    /// [`Error::InvalidResponse`], or another classified API [`Error`].
     pub async fn aspsps(&self, filter: &AspspsFilter) -> Result<Vec<AspspData>> {
         let query = filter.to_query_pairs();
         let response = self
@@ -231,6 +248,14 @@ impl Client {
     ///
     /// Returns both the Enable Banking redirect URL response and a portable, secret-free
     /// [`PendingAuth`] record suitable for persistence across process death.
+    ///
+    /// # Errors
+    /// - [`Error::InvalidConfig`] if `request.redirect_url` is not `https://` (unless test
+    ///   override is enabled) or if request serialization fails.
+    /// - [`Error::ApplicationAuth`] if the `redirect_url` is not whitelisted
+    ///   (`REDIRECT_URI_NOT_ALLOWED`) or JWT auth fails.
+    /// - [`Error::AuthToken`], [`Error::Transport`], [`Error::InvalidResponse`], or another
+    ///   classified API [`Error`] (such as `WRONG_ASPSP_PROVIDED` or `WRONG_REQUEST_PARAMETERS`).
     pub async fn start_authorization(
         &self,
         request: &StartAuthRequest,
@@ -271,6 +296,11 @@ impl Client {
     ///
     /// Preserves all one-time [`AccountResource`] details returned by Enable Banking; call
     /// [`AuthorizeSessionResponse::into_session_record`] to persist them cleanly.
+    ///
+    /// # Errors
+    /// - [`Error::AuthCode`] if the authorization code is expired, invalid, or already used.
+    /// - [`Error::AuthToken`], [`Error::Transport`], [`Error::ApplicationAuth`],
+    ///   [`Error::InvalidResponse`], or another classified API [`Error`].
     pub async fn create_session(&self, code: &AuthCode) -> Result<AuthorizeSessionResponse> {
         #[derive(Serialize)]
         struct CreateSessionBody<'a> {
@@ -294,6 +324,10 @@ impl Client {
     }
 
     /// Fetch current session status and account summaries (`GET /sessions/{session_id}`).
+    ///
+    /// # Errors
+    /// Returns [`Error::SessionInvalid`], [`Error::ApplicationAuth`], [`Error::ResourceNotFound`],
+    /// [`Error::AuthToken`], [`Error::Transport`], or [`Error::InvalidResponse`].
     pub async fn session(&self, session_id: &SessionId) -> Result<GetSessionResponse> {
         let response = self
             .execute_json_request(
@@ -348,6 +382,11 @@ impl Client {
     }
 
     /// Fetch full account details (`GET /accounts/{account_id}/details`).
+    ///
+    /// # Errors
+    /// Returns [`Error::SessionInvalid`], [`Error::RateLimited`], [`Error::PsuHeader`],
+    /// [`Error::ResourceNotFound`], [`Error::AspspTransient`], [`Error::AuthToken`],
+    /// [`Error::Transport`], or [`Error::InvalidResponse`].
     pub async fn account_details(
         &self,
         account_uid: &AccountUid,
@@ -367,6 +406,11 @@ impl Client {
     }
 
     /// Fetch all balances reported for an account (`GET /accounts/{account_id}/balances`).
+    ///
+    /// # Errors
+    /// Returns [`Error::SessionInvalid`], [`Error::RateLimited`], [`Error::PsuHeader`],
+    /// [`Error::ResourceNotFound`], [`Error::AspspTransient`], [`Error::AuthToken`],
+    /// [`Error::Transport`], or [`Error::InvalidResponse`].
     pub async fn balances(
         &self,
         account_uid: &AccountUid,
@@ -387,6 +431,11 @@ impl Client {
     }
 
     /// Fetch a single page of transactions (`GET /accounts/{account_id}/transactions`).
+    ///
+    /// # Errors
+    /// Returns [`Error::SessionInvalid`], [`Error::RateLimited`], [`Error::PsuHeader`],
+    /// [`Error::InvalidDatePeriod`], [`Error::ResourceNotFound`], [`Error::AspspTransient`],
+    /// [`Error::AuthToken`], [`Error::Transport`], or [`Error::InvalidResponse`].
     pub async fn transactions_page(
         &self,
         account_uid: &AccountUid,
@@ -421,6 +470,11 @@ impl Client {
     /// - If page `k > 1` fails, repeats a previously seen `continuation_key`, or hits
     ///   `options.max_pages` while more pages remain, returns `Ok(TransactionPageSet)` with
     ///   pages `1..=k-1` intact and [`FetchCompleteness::PartialFailure`].
+    ///
+    /// # Errors
+    /// - [`Error::InvalidConfig`] if `options.max_pages == 0`.
+    /// - Any page-1 error from [`Self::transactions_page`] (page `k > 1` faults are captured
+    ///   inside [`FetchCompleteness::PartialFailure`] instead of discarding prior pages).
     pub async fn transactions_all(
         &self,
         account_uid: &AccountUid,
@@ -502,6 +556,12 @@ impl Client {
 
     /// Fetch full details for a single transaction
     /// (`GET /accounts/{account_id}/transactions/{transaction_id}`).
+    ///
+    /// # Errors
+    /// Returns [`Error::SessionInvalid`], [`Error::RateLimited`], [`Error::PsuHeader`],
+    /// [`Error::ResourceNotFound`] (e.g., `TRANSACTION_DOES_NOT_EXIST` if the ephemeral
+    /// handle rotated), [`Error::AspspTransient`], [`Error::AuthToken`],
+    /// [`Error::Transport`], or [`Error::InvalidResponse`].
     pub async fn transaction_details(
         &self,
         account_uid: &AccountUid,

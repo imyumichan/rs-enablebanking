@@ -184,6 +184,10 @@ impl PsuHeaders {
 
     /// Validate this header set against an [`AspspData`]'s `required_psu_headers` using
     /// Enable Banking's all-or-nothing rule.
+    ///
+    /// # Errors
+    /// Returns [`Error::MissingRequiredPsuHeaders`] when at least one `Psu-*` header is set
+    /// (online mode) but one or more headers listed in `aspsp.required_psu_headers` are missing.
     pub fn validate_for_aspsp(&self, aspsp: &AspspData) -> Result<PsuMode> {
         self.validate_required_headers(&aspsp.required_psu_headers)
     }
@@ -195,6 +199,29 @@ impl PsuHeaders {
     /// - If `self` is non-empty, verifies every header name in `required` is present
     ///   (case-insensitively), returning [`Error::MissingRequiredPsuHeaders`] if any are
     ///   omitted.
+    ///
+    /// # Errors
+    /// Returns [`Error::MissingRequiredPsuHeaders`] when `self` is non-empty and omits any
+    /// header listed in `required`.
+    ///
+    /// # Examples
+    /// ```
+    /// use rs_enablebanking::{PsuHeaders, PsuMode};
+    ///
+    /// let required = vec!["Psu-Ip-Address".to_owned(), "Psu-User-Agent".to_owned()];
+    /// assert_eq!(
+    ///     PsuHeaders::background().validate_required_headers(&required)?,
+    ///     PsuMode::Background
+    /// );
+    /// let online = PsuHeaders::new()
+    ///     .ip_address("203.0.113.10")?
+    ///     .user_agent("MyApp/1.0")?;
+    /// assert_eq!(
+    ///     online.validate_required_headers(&required)?,
+    ///     PsuMode::Online
+    /// );
+    /// # Ok::<(), rs_enablebanking::Error>(())
+    /// ```
     pub fn validate_required_headers(&self, required: &[String]) -> Result<PsuMode> {
         if self.is_empty() {
             return Ok(PsuMode::Background);

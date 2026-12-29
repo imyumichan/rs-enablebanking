@@ -1,9 +1,12 @@
 //! Enable Banking AIS wire models and common ISO 20022 structures.
 //!
-//! All public wire and query structs/enums (excluding opaque builders) are marked
-//! `#[non_exhaustive]` so additive Enable Banking OpenAPI schema updates remain
-//! semver-compatible. PII-bearing structures redact personal details (names, addresses,
-//! contact details, IBANs, amounts, remittance text) in [`fmt::Debug`].
+//! All public wire and query structs/enums (excluding opaque builders such as
+//! [`session::StartAuthRequestBuilder`]) are marked `#[non_exhaustive]` so additive Enable
+//! Banking OpenAPI schema updates remain semver-compatible. Every wire enum also preserves
+//! unrecognized values losslessly in `Unknown(String)` — callers matching on wire enums
+//! should always handle `Unknown(raw)` or include a wildcard `_ => ...` arm. PII-bearing
+//! structures redact personal details (names, addresses, contact details, IBANs, amounts,
+//! remittance text) in [`fmt::Debug`].
 
 pub mod account;
 pub mod application;

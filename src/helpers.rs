@@ -47,6 +47,18 @@ pub enum BalancePreference<'a> {
 ///
 /// Returns `None` only when `balances` is empty. Built-in strategies always include
 /// [`BalanceStatus::Itav`] in their fallback chain so `ITAV`-only accounts are never omitted.
+///
+/// # Examples
+/// ```
+/// use rs_enablebanking::{BalancePreference, BalanceResource, BalanceStatus, select_balance};
+///
+/// let itav_only: Vec<BalanceResource> = serde_json::from_str(
+///     r#"[{"balance_amount":{"amount":"412.75","currency":"EUR"},"balance_type":"ITAV"}]"#,
+/// )
+/// .unwrap();
+/// let primary = select_balance(&itav_only, BalancePreference::BookedFirst).unwrap();
+/// assert_eq!(primary.balance_type, BalanceStatus::Itav);
+/// ```
 #[must_use]
 pub fn select_balance<'a>(
     balances: &'a [BalanceResource],
@@ -155,6 +167,24 @@ impl Transaction {
     ///   reversals (`"-5.00"` + `CRDT`) are never silently flipped into positive income
     ///   (inspect [`Self::has_sign_contradiction`] to flag such entries).
     /// - [`CreditDebitIndicator::Unknown`]: preserves the raw wire amount.
+    ///
+    /// # Examples
+    /// ```
+    /// use rust_decimal::Decimal;
+    /// use rs_enablebanking::Transaction;
+    ///
+    /// let tx: Transaction = serde_json::from_str(r#"{
+    ///     "transaction_amount": {"amount": "-70.000000", "currency": "EUR"},
+    ///     "credit_debit_indicator": "DBIT",
+    ///     "status": "BOOK",
+    ///     "booking_date": "1970-01-01T05:00:00Z",
+    ///     "value_date": "2026-12-20"
+    /// }"#).unwrap();
+    ///
+    /// assert_eq!(tx.signed_amount(), Decimal::new(-70, 0));
+    /// assert!(tx.has_negative_debit_wire_amount());
+    /// assert_eq!(tx.effective_date(), Some(jiff::civil::Date::constant(2026, 12, 20)));
+    /// ```
     #[must_use]
     pub fn signed_amount(&self) -> Decimal {
         match self.credit_debit_indicator {
@@ -263,6 +293,23 @@ impl fmt::Display for TransactionFingerprint {
 /// slice, disambiguating identical same-day purchases via per-slice occurrence numbering.
 ///
 /// Returns one [`TransactionFingerprint`] per input transaction in matching order.
+///
+/// # Examples
+/// ```
+/// use rs_enablebanking::{Transaction, fingerprint_transactions};
+///
+/// let coffee: Transaction = serde_json::from_str(r#"{
+///     "transaction_amount": {"amount": "4.50", "currency": "EUR"},
+///     "credit_debit_indicator": "DBIT",
+///     "status": "BOOK",
+///     "booking_date": "2026-12-20"
+/// }"#).unwrap();
+///
+/// let fps = fingerprint_transactions(&[coffee.clone(), coffee]);
+/// assert_eq!(fps.len(), 2);
+/// assert!(fps[0].as_str().starts_with("eb-fp1:"));
+/// assert_ne!(fps[0], fps[1]); // identical same-day purchases stay distinct
+/// ```
 #[must_use]
 pub fn fingerprint_transactions(transactions: &[Transaction]) -> Vec<TransactionFingerprint> {
     let mut occurrence_counts: HashMap<[u8; 32], u32> = HashMap::with_capacity(transactions.len());

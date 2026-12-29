@@ -143,6 +143,10 @@ impl SessionRecord {
 /// Always performs pure UTC second arithmetic (`now + maximum_consent_validity - safety_margin`)
 /// so autumn daylight-saving transitions never add an extra hour and trigger `422` errors on
 /// `POST /auth`.
+///
+/// # Errors
+/// Returns [`Error::InvalidConfig`] if `aspsp.maximum_consent_validity <= 0`,
+/// `safety_margin` is negative, or `safety_margin >= maximum_consent_validity`.
 pub fn compute_valid_until(
     aspsp: &AspspData,
     now: Timestamp,
@@ -220,6 +224,24 @@ pub struct ReconciliationReport<'a> {
 ///    ([`ReconciliationStrategy::AccountId`])
 ///
 /// Ties (>1 candidate) are never guessed and are reported in [`ReconciliationReport::ambiguous`].
+///
+/// # Examples
+/// ```
+/// use rs_enablebanking::{AccountResource, ReconciliationStrategy, reconcile_session_accounts};
+///
+/// let prev: Vec<AccountResource> = serde_json::from_str(
+///     r#"[{"uid":"aaaa0001-0000-4000-8000-000000000001","currency":"EUR","identification_hash":"hash-1"}]"#,
+/// ).unwrap();
+/// let renewed: Vec<AccountResource> = serde_json::from_str(
+///     r#"[{"uid":"bbbb0001-0000-4000-8000-000000000001","currency":"EUR","identification_hash":"hash-1"}]"#,
+/// ).unwrap();
+///
+/// let report = reconcile_session_accounts(&prev, &renewed);
+/// assert_eq!(report.matched.len(), 1);
+/// assert_eq!(report.matched[0].strategy, ReconciliationStrategy::PrimaryHash);
+/// assert!(report.unmatched_previous.is_empty());
+/// assert!(report.newly_added.is_empty());
+/// ```
 #[must_use]
 pub fn reconcile_session_accounts<'a>(
     previous: &'a [AccountResource],

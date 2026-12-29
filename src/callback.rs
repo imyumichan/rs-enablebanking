@@ -195,6 +195,24 @@ impl AuthCallbackOutcome {
 ///
 /// Enforces duplicate-parameter rejection for `code`, `state`, and `error` (parameter
 /// pollution guard) and constant-time CSRF `state` verification.
+///
+/// # Errors
+/// - [`Error::InvalidConfig`] if `expected_state` is empty or contains ASCII control bytes.
+/// - [`Error::CallbackStateMismatch`] if the callback's `state` does not match `expected_state`.
+/// - [`Error::CallbackInvalid`] if the input is malformed, contains duplicate `code`/`state`/`error`
+///   parameters, omits `state`, or contains neither `code` nor `error`.
+///
+/// # Examples
+/// ```
+/// use rs_enablebanking::{AuthCallbackOutcome, parse_auth_callback};
+///
+/// let denied = parse_auth_callback(
+///     "https://app.example.test/cb?error=access_denied&state=csrf123",
+///     "csrf123",
+/// )?;
+/// assert!(denied.is_access_denied());
+/// # Ok::<(), rs_enablebanking::Error>(())
+/// ```
 pub fn parse_auth_callback(
     raw_callback: &str,
     expected_state: &str,
