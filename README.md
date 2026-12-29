@@ -1,6 +1,10 @@
 # `rs-enablebanking`
 
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
+[![crates.io](https://img.shields.io/crates/v/rs-enablebanking.svg)](https://crates.io/crates/rs-enablebanking)
+[![docs.rs](https://docs.rs/rs-enablebanking/badge.svg)](https://docs.rs/rs-enablebanking)
+[![CI](https://github.com/imyumichan/rs-enablebanking/actions/workflows/ci.yml/badge.svg)](https://github.com/imyumichan/rs-enablebanking/actions/workflows/ci.yml)
+[![MSRV: 1.88](https://img.shields.io/badge/MSRV-1.88-blue.svg)](Cargo.toml)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green.svg)](#license)
 
 A clean-room, pure-Rust **Enable Banking (PSD2 AIS)** client library with pluggable async key custody, compile-time read-only defaults, zero-C signing & zero CMake/NASM crypto dependencies, non-breaking `#[non_exhaustive]` models, and built-in guards against real-world European ASPSP quirks.
 
@@ -19,19 +23,84 @@ A clean-room, pure-Rust **Enable Banking (PSD2 AIS)** client library with plugga
   - Lossless helpers: `compute_valid_until` (DST-proof UTC), `select_balance` (including `ITAV`-only accounts), `signed_amount()` + `has_sign_contradiction()`, `effective_date()` (skipping `1970-01-01` placeholders), directional `counterparty()` (with BLIK `address_line` fallback), and versioned SHA-256 `fingerprint_transactions`.
 - **Secret Hygiene & Transport Hardening:** `zeroize`-on-drop secrets, redacted `Debug` on all secrets and PII-bearing structs, zero-PII `describe_payload_shape`, HTTPS-only `HttpTransport` with HTTP `3xx` redirects unconditionally blocked.
 
-## Cargo Features
+## Installation & Cargo Features
+
+Minimum Supported Rust Version (MSRV): **Rust 1.88** (Edition 2024).
+
+```toml
+# Default (distributed mobile / SaaS with custom async TokenProvider + rustls HttpTransport):
+[dependencies]
+rs-enablebanking = "0.1"
+
+# Self-hosted / personal deployment with pure-Rust local RS256 PEM signing:
+[dependencies]
+rs-enablebanking = { version = "0.1", features = ["local-jwt"] }
+
+# Sans-I/O pure-Rust core only (custom Transport + custom TokenProvider, zero C/asm):
+[dependencies]
+rs-enablebanking = { version = "0.1", default-features = false }
+```
 
 | Feature | Default | Description |
 | --- | :---: | --- |
-| `http` | Yes | Enables `HttpTransport` (`reqwest 0.12` + `rustls`, no OpenSSL) |
-| `local-jwt` | No | Enables pure-Rust `LocalRsaTokenProvider` (`rsa 0.10` + `base64`) |
+| `http` | Yes | Enables `HttpTransport` (`reqwest 0.12` + `rustls`, no OpenSSL / `native-tls` / `aws-lc-rs`) |
+| `local-jwt` | No | Enables 100% pure-Rust `LocalRsaTokenProvider` (`rsa 0.10` + `base64`, zero C/asm) |
 
 ## Quick Start
 
-See [docs/getting-started.md](docs/getting-started.md) for a complete walkthrough covering:
-- Personal / self-hosted setups (`features = ["http", "local-jwt"]`)
-- Distributed mobile / SaaS setups with a custom async `TokenProvider`
-- Live-bank & sandbox verification using the unpublished `enablebanking-diagnose` CLI (and its `--json` Python subprocess bridge in `scripts/enablebanking_cli_bridge.py`).
+```rust,no_run
+use std::sync::Arc;
+use jiff::{SignedDuration, Timestamp};
+use rs_enablebanking::{
+    ApplicationId, AspspsFilter, BalancePreference, Client, CountryCode, DateRange,
+    LocalRsaTokenProvider, PaginationOptions, PsuHeaders, PsuType, Service, StartAuthRequest,
+    TransactionsQuery, compute_valid_until, select_balance,
+};
+
+# async fn run() -> rs_enablebanking::Result<()> {
+let app_id = ApplicationId::new("11111111-2222-4333-8444-555555555555")?;
+let provider = Arc::new(LocalRsaTokenProvider::from_pem_file(app_id, "./private.pem")?);
+let client = Client::new(provider)?;
+
+// Discover AIS ASPSPs and compute a DST-proof UTC consent expiration:
+let aspsps = client
+    .aspsps(&AspspsFilter::new().country(CountryCode::new("DE")?).service(Service::Ais))
+    .await?;
+let bank = &aspsps[0];
+let valid_until = compute_valid_until(bank, Timestamp::now(), SignedDuration::from_hours(1))?;
+
+// Start browser consent (persist `started.pending` across process restarts):
+let req = StartAuthRequest::builder(bank.aspsp_ref(), "https://app.example.test/callback", valid_until)
+    .psu_type(PsuType::Personal)
+    .balances(true)
+    .transactions(true)
+    .validate_against_aspsp(bank)?
+    .build()?;
+let started = client.start_authorization(&req).await?;
+println!("Open in system browser: {}", started.response.url);
+
+// After exchanging the callback `code` with `client.create_session(&code)`:
+# let record = rs_enablebanking::SessionRecord::from_json("{}")?;
+let psu = PsuHeaders::background();
+let query = TransactionsQuery::new(DateRange::All);
+for (uid, _acct) in record.queryable_accounts() {
+    let balances = client.balances(uid, &psu).await?;
+    let _primary = select_balance(&balances, BalancePreference::BookedFirst);
+    let _pages = client
+        .transactions_all(uid, &query, PaginationOptions::default(), &psu)
+        .await?;
+}
+# Ok(())
+# }
+```
+
+## Documentation & Workspace Tools
+
+- **[Getting Started Guide](docs/getting-started.md):** Complete walkthrough for self-hosted (`local-jwt`), custom KMS/broker `TokenProvider`, and live-bank / sandbox verification.
+- **[API Reference (docs.rs)](https://docs.rs/rs-enablebanking):** Full rustdoc documentation with feature-flag annotations.
+- **Unpublished Workspace Tools (GitHub repository only, excluded from `.crate` tarballs):**
+  - `crates/diagnose` (`enablebanking-diagnose` CLI) & `scripts/enablebanking_cli_bridge.py` (Python `--json` subprocess bridge).
+  - `crates/mockserver` (in-process `Transport` + loopback HTTP/1.1 synthetic Enable Banking test server).
 
 ## Live-Bank Verification CLI (`enablebanking-diagnose`)
 

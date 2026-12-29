@@ -640,6 +640,7 @@ mod http_impl {
 }
 
 #[cfg(feature = "http")]
+#[cfg_attr(docsrs, doc(cfg(feature = "http")))]
 pub use http_impl::{HttpTransport, HttpTransportBuilder};
 
 #[cfg(test)]

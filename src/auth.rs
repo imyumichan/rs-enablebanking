@@ -405,4 +405,5 @@ mod local_jwt_impl {
 }
 
 #[cfg(feature = "local-jwt")]
+#[cfg_attr(docsrs, doc(cfg(feature = "local-jwt")))]
 pub use local_jwt_impl::{LocalRsaTokenProvider, LocalRsaTokenProviderBuilder};

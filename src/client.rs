@@ -190,6 +190,7 @@ impl Client {
     /// Construct a [`Client`] with the default hardened [`HttpTransport`] and
     /// [`DEFAULT_BASE_URL`].
     #[cfg(feature = "http")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "http")))]
     pub fn new(token_provider: Arc<dyn TokenProvider>) -> Result<Self> {
         Self::builder(token_provider).build()
     }
