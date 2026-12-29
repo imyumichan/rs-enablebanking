@@ -17,6 +17,8 @@ categories = ["api-bindings", "finance"]
 exclude = [
     ".github/",
     ".githooks/",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
     "deny.toml",
     "scripts/",
     "tests/",

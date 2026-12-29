@@ -1090,3 +1090,7 @@ async fn write_http_response(
 fn find_header_end(buf: &[u8]) -> Option<usize> {
     buf.windows(4).position(|w| w == b"\r\n\r\n")
 }
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+mod readme_doctest {}
