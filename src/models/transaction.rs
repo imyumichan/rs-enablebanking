@@ -137,6 +137,10 @@ impl fmt::Debug for ExchangeRate {
             .field("unit_currency", &self.unit_currency)
             .field("has_exchange_rate", &self.exchange_rate.is_some())
             .field("rate_type", &self.rate_type)
+            .field(
+                "has_contract_identification",
+                &self.contract_identification.is_some(),
+            )
             .field("instructed_amount", &self.instructed_amount)
             .finish()
     }
@@ -275,6 +279,7 @@ impl fmt::Debug for Transaction {
             .field("has_entry_reference", &self.entry_reference.is_some())
             .field("has_transaction_id", &self.transaction_id.is_some())
             .field("remittance_count", &self.remittance_information.len())
+            .field("has_note", &self.note.is_some())
             .finish()
     }
 }

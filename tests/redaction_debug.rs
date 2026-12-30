@@ -325,7 +325,19 @@ fn models_transaction_exchange_rate_transaction_and_counterparty_view_redact_pii
             "ExchangeRate",
             "has_exchange_rate: true",
             "rate_type: Some(Spot)",
+            "has_contract_identification: true",
             "amount: \"****\"",
+        ],
+    );
+
+    let empty_fx: ExchangeRate = serde_json::from_value(json!({})).unwrap();
+    assert_debug_redacted(
+        &empty_fx,
+        &["CANARY"],
+        &[
+            "ExchangeRate",
+            "has_exchange_rate: false",
+            "has_contract_identification: false",
         ],
     );
 
@@ -436,6 +448,25 @@ fn models_transaction_exchange_rate_transaction_and_counterparty_view_redact_pii
             "has_entry_reference: true",
             "has_transaction_id: true",
             "remittance_count: 2",
+            "has_note: true",
+        ],
+    );
+
+    let tx_without_note: Transaction = serde_json::from_value(json!({
+        "transaction_amount": { "amount": "11223.44", "currency": "EUR" },
+        "credit_debit_indicator": "CRDT",
+        "status": "BOOK"
+    }))
+    .unwrap();
+    assert_debug_redacted(
+        &tx_without_note,
+        &["11223.44"],
+        &[
+            "Transaction",
+            "has_entry_reference: false",
+            "has_transaction_id: false",
+            "remittance_count: 0",
+            "has_note: false",
         ],
     );
 
