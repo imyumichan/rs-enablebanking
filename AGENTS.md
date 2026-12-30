@@ -9,7 +9,7 @@
 - Enable the local pre-commit hook once per clone: `git config core.hooksPath .githooks`.
 - `crates/{mockserver,diagnose}` and `scripts/` are unpublished (`publish = false` / excluded in [Cargo.toml](Cargo.toml)); keep `mockserver` as a path-only dev-dependency so `cargo package` strips it (RFC 2052), and keep `*.json` excluded.
 - Annotate feature-gated public items (`http`, `local-jwt`) with `#[cfg_attr(docsrs, doc(cfg(feature = "...")))]` (CI runs stable rustdoc without `--cfg docsrs`).
-- Updates to `enablebanking-diagnose --json` or its 6 wrapped subcommands (`app`, `aspsps`, `auth-start`, `auth-complete`, `fetch-all`, `revoke`) must also update [scripts/enablebanking_cli_bridge.py](scripts/enablebanking_cli_bridge.py) (not covered by Cargo tests).
+- Updates to `enablebanking-diagnose --json` or its 6 wrapped subcommands (`app`, `aspsps`, `auth-start`, `auth-complete`, `fetch-all`, `revoke`) must stay compatible with [scripts/enablebanking_cli_bridge.py](scripts/enablebanking_cli_bridge.py) (verified end-to-end by [crates/diagnose/tests/python_bridge.rs](crates/diagnose/tests/python_bridge.rs)).
 
 ## Enable Banking guardrails
 - **Sans-I/O & stateless core:** Preserve the 5-layer topology ([docs/architecture.md](docs/architecture.md)) with zero process-global state, sleeps, browser launching, callback listeners, encrypted storage, or scheduling. Restrict network I/O to `HttpTransport` (`http`) and PEM file reads to `LocalRsaTokenProvider::from_pem_file` (`local-jwt`).
