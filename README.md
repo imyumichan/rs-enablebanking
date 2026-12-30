@@ -108,6 +108,7 @@ for (uid, _acct) in record.queryable_accounts() {
 - **Unpublished Workspace Tools (GitHub repository only, excluded from `.crate` tarballs):**
   - [`crates/diagnose`](crates/diagnose/README.md) (`enablebanking-diagnose` CLI) & `scripts/enablebanking_cli_bridge.py` (Python `--json` subprocess bridge).
   - [`crates/mockserver`](crates/mockserver/README.md) (in-process `Transport` + loopback HTTP/1.1 synthetic Enable Banking test server).
+  - [`crates/xtask`](crates/xtask/README.md) (documentation generation, doc-impact enforcement, and Conventional Commit validation).
 
 ## Live-Bank Verification CLI (`enablebanking-diagnose`)
 

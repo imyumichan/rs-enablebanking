@@ -72,15 +72,16 @@ All contributions must uphold the crate's non-negotiable invariants:
    - `#![warn(missing_docs)]` is enabled, and CI runs rustdoc with `RUSTDOCFLAGS="-D warnings"` under both `--no-default-features` and `--workspace --all-features`.
    - Annotate feature-gated public items with `#[cfg_attr(docsrs, doc(cfg(feature = "...")))]` so `docs.rs` renders feature badges, and avoid intra-doc links to feature-gated items from always-compiled docs so `--no-default-features` rustdoc stays warning-free.
    - Rust code blocks in `README.md`, `docs/getting-started.md`, `docs/consent-and-key-custody.md`, `docs/troubleshooting.md`, and `crates/mockserver/README.md` are compile-checked/executed via `#[cfg(doctest)]`.
-   - Keep generated tables and CLI docs synchronized via `cargo xtask update-docs` (enforced by `cargo xtask check-docs` and `doc_check_*` tests in CI).
+   - Keep generated tables and CLI docs synchronized via `cargo xtask update-docs` (enforced by `cargo xtask check-docs`, `doc_check_*` tests, and automated PR refresh in `.github/workflows/docs-autofix.yml`).
+   - On PRs touching public Rust APIs, wire `#[serde(...)]` attributes, CLI flags, or `Cargo.toml` features/MSRV, CI enforces matching narrative doc updates via `cargo xtask check-doc-impact` (opt out explicitly with the `docs-not-needed` PR label or a `Docs: none — <reason>` commit trailer).
 
 ## Running the Full CI Verification Suite Locally
 
-GitHub Actions splits verification into **CI** (`.github/workflows/ci.yml`: formatting, Clippy, `deny.toml` policy/crypto bans, cross-platform tests, and package verification) and **Docs** (`.github/workflows/docs.yml`: rustdoc under all feature modes, doctests across feature permutations, and `doc_check_*` sync/link integrity checks).
+GitHub Actions splits verification into **CI** (`.github/workflows/ci.yml`: formatting, Clippy, `deny.toml` policy/crypto bans, Conventional Commit PR title check, cross-platform tests, and package verification), **Docs** (`.github/workflows/docs.yml`: rustdoc under all feature modes, doctests across feature permutations, `cargo xtask check-docs`, `doc_check_*` sync/CLI/anchor/symbol checks, and the `check-doc-impact` PR gate), and **Docs Autofix** (`.github/workflows/docs-autofix.yml`: auto-commits refreshed generated blocks on same-repo PRs).
 
 ### Enable the Local Pre-Commit Hook
 
-A pre-commit hook at `.githooks/pre-commit` runs the full feature-matrix test and doctest suite before every commit. Enable it once per clone:
+A pre-commit hook at `.githooks/pre-commit` runs `cargo xtask check-docs` and the full feature-matrix test and doctest suite before every commit. Enable it once per clone:
 
 ```bash
 git config core.hooksPath .githooks
@@ -110,7 +111,8 @@ cargo test -p rs-enablebanking --lib --tests
 cargo test -p rs-enablebanking --lib --tests --no-default-features --features local-jwt
 cargo test --workspace --lib --bins --tests --all-features -- --skip doc_check_
 
-# 5. Documentation checks (rustdoc, doctests across feature combos, doc_check_* sync/link checks)
+# 5. Documentation checks (xtask sync, rustdoc, doctests across feature combos, doc_check_* suite)
+cargo xtask check-docs
 RUSTDOCFLAGS="-D warnings" cargo doc -p rs-enablebanking --no-deps --no-default-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 cargo test --doc -p rs-enablebanking --no-default-features
@@ -122,6 +124,15 @@ cargo test --workspace --all-features --tests doc_check_
 # 6. Publishable package verification
 cargo package -p rs-enablebanking --list
 cargo package -p rs-enablebanking --locked --allow-dirty
+```
+
+### Automated Changelog Generation (`git-cliff`)
+
+Commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/) (checked in CI by `cargo xtask check-commit-subject`). Preview or prepend release entries to [CHANGELOG.md](CHANGELOG.md) using `cliff.toml`:
+
+```bash
+git-cliff --unreleased
+git-cliff --unreleased --tag v0.2.0 --prepend CHANGELOG.md
 ```
 
 ### Optional Code Coverage (`cargo-llvm-cov`)

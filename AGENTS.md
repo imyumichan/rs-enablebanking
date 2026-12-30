@@ -26,6 +26,7 @@
   ```
 - For offline protocol tests, use [crates/mockserver](crates/mockserver/README.md) directly as `Arc<dyn Transport>` (works with `--no-default-features`) or via `MockServer::spawn_http()` + `HttpTransport::allow_insecure_loopback_for_tests(true)`.
 - Prefix new doc-sync tests with `doc_check_` so `ci.yml` skips them and `docs.yml` runs them.
+- After modifying public APIs, `ErrorCode`, routes, `Psu-*` headers, `Cargo.toml` features/MSRV, or `enablebanking-diagnose` flags, run `cargo xtask update-docs && cargo xtask check-docs` before finishing.
 
 ## Security considerations
 - **Key custody (Enable Banking ToS):** Never embed an application RSA private key in distributed desktop/mobile binaries; those builds omit `local-jwt` and supply a custom `TokenProvider` (KMS/HSM or signing broker).
@@ -33,4 +34,4 @@
 - **Persistence & live data:** `SessionRecord` contains `SessionId` and account PII — callers must encrypt it at rest. Never put real keys, JWTs, auth codes, IBANs, or live bank payloads in fixtures or docs; run manual sandbox/live checks via `enablebanking-diagnose` ([crates/diagnose/README.md](crates/diagnose/README.md)) with shell-exported env vars only.
 
 ## Release instructions
-- Keep `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) between releases; for releases, remove `## [Unreleased]` and its reference link in a release-prep PR merged to `main` before tagging.
+- Keep `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) between releases (or generate entries via `git-cliff` using `cliff.toml` from Conventional Commits); for releases, remove `## [Unreleased]` and its reference link in a release-prep PR merged to `main` before tagging.
