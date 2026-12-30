@@ -323,7 +323,7 @@ const ERROR_TIERS: [ErrorTierMeta; 10] = [
     },
     ErrorTierMeta {
         priority: 8,
-        status_fallback: Some("bare HTTP `401`/`403`"),
+        status_fallback: Some("other HTTP `401`/`403`"),
         variant: "`Error::ApplicationAuth { api }`",
         consent_valid: "Unknown",
         action: "Check `ApplicationId` (`kid`), RSA key pair, system clock skew, IP allowlist, Control Panel activation, or registered `redirect_urls`.",

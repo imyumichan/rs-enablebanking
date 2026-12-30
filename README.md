@@ -125,13 +125,13 @@ cargo run -p enablebanking-diagnose -- app
 # 2. Discover Sandbox Mock ASPSP (or use --country DE for German banks)
 cargo run -p enablebanking-diagnose -- aspsps --country FI --service AIS --search "Mock"
 
-# 3. Start consent & save PendingAuth (mode 0600)
+# 3. Start consent & save PendingAuth (mode 0600 on Unix)
 cargo run -p enablebanking-diagnose -- auth-start \
   --bank "Mock ASPSP" --country FI \
   --redirect-url "https://app.example.test/callback" \
   --pending-out ./pending.json
 
-# 4. Complete consent after browser redirect & save SessionRecord (mode 0600)
+# 4. Complete consent after browser redirect & save SessionRecord (mode 0600 on Unix)
 cargo run -p enablebanking-diagnose -- auth-complete \
   --pending ./pending.json \
   --callback "https://app.example.test/callback?code=...&state=..." \

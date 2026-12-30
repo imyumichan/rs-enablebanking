@@ -158,11 +158,12 @@ Every layer enforces strict negative invariants — things the library must **ne
 
 - **Lossless Quirk Helpers (`src/helpers.rs`):** `select_balance` (including `ITAV`-only accounts), `Transaction::signed_amount` + `has_sign_contradiction` + `has_negative_debit_wire_amount`, `Transaction::effective_date` (skipping `<= 1970-01-01`), directional `Transaction::counterparty` + `CounterpartyView::display_name` (BLIK `address_line` fallback), and versioned SHA-256 `fingerprint_transactions` (`"eb-fp1:<hex>"`).
 
-## Workspace Utilities (`crates/mockserver`, `crates/diagnose`, `scripts/`)
+## Workspace Utilities (`crates/mockserver`, `crates/diagnose`, `crates/xtask`, `scripts/`)
 
 All companion crates and helper scripts are unpublished (`publish = false` / excluded via `Cargo.toml`) so the published `rs-enablebanking` crate stays a lean, pure-library dependency:
 
 - **[`crates/mockserver`](../crates/mockserver/README.md):** Stateful offline synthetic Enable Banking server implementing `Transport` in-process (even under `--no-default-features`) and spawning an ephemeral loopback HTTP/1.1 server (`MockServer::spawn_http`) for `HttpTransport` and CLI tests, with preset scenarios covering strict continuation binding, empty middle pages, cycles, page-2 `429`/`502`, revocation matrix, and real-world bank quirks.
 - **[`crates/diagnose`](../crates/diagnose/README.md) (`enablebanking-diagnose`):** Read-only developer diagnostic CLI built strictly on `rs-enablebanking`'s public API (`app`, `aspsps`, `auth-start`, `auth-complete`, `session`, `accounts`, `balances`, `transactions`, `fetch-all`, `revoke`), supporting versioned `"enablebanking-diagnose/1"` `--json` output and mode `0600` persistence on Unix.
+- **[`crates/xtask`](../crates/xtask/README.md) (`cargo xtask`):** Internal workspace automation for refreshing/verifying generated documentation blocks (`update-docs`, `check-docs`), enforcing PR doc-impact and Conventional Commit checks (`check-doc-impact`, `check-commit-subject`), and running the full local CI matrix (`ci`).
 - **`scripts/enablebanking_cli_bridge.py`:** Zero-dependency Python subprocess wrapper around `enablebanking-diagnose --json` for the core 6-step workflow.
 - **`examples/`:** Compile-checked library examples (`sandbox_smoke.rs` and `custom_token_provider.rs`).

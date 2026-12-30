@@ -838,3 +838,97 @@ fn doc_check_all_docs_guides_referenced_in_readme() {
         "docs/ guides not linked in README.md: {missing:?}"
     );
 }
+
+fn extract_unresolved_rustdoc_links(content: &str) -> Vec<(usize, String)> {
+    let mut ref_defs = BTreeSet::new();
+    let mut in_fence = false;
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if !in_fence
+            && trimmed.starts_with('[')
+            && let Some((label, _)) = trimmed.split_once("]:")
+        {
+            ref_defs.insert(label[1..].trim().to_ascii_lowercase());
+        }
+    }
+
+    let mut found = Vec::new();
+    let mut in_fence = false;
+    for (idx, line) in content.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+
+        let bytes = line.as_bytes();
+        let mut i = 0;
+        let mut code_delim: usize = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'`' {
+                let start = i;
+                while i < bytes.len() && bytes[i] == b'`' {
+                    i += 1;
+                }
+                let run = i - start;
+                if code_delim == 0 {
+                    code_delim = run;
+                } else if run == code_delim {
+                    code_delim = 0;
+                }
+                continue;
+            }
+            if code_delim > 0 {
+                i += 1;
+                continue;
+            }
+
+            if bytes[i] == b'[' && i + 1 < bytes.len() && bytes[i + 1] == b'`' {
+                let inner_start = i + 2;
+                if let Some(rel_end) = line[inner_start..].find("`]") {
+                    let close_bracket = inner_start + rel_end + 1;
+                    let after = close_bracket + 1;
+                    let next_byte = bytes.get(after).copied();
+                    let label = &line[i + 1..close_bracket];
+                    let is_resolved_link = matches!(next_byte, Some(b'(' | b'[' | b':'))
+                        || ref_defs.contains(&label.trim().to_ascii_lowercase());
+                    if !is_resolved_link {
+                        found.push((idx + 1, line[i..=close_bracket].to_owned()));
+                    }
+                    i = after;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+    }
+
+    found
+}
+
+#[test]
+fn doc_check_no_unresolved_rustdoc_links_in_markdown() {
+    let root = repo_root();
+    let mut unresolved = Vec::new();
+
+    for md_path in collect_markdown_files(&root) {
+        let content = fs::read_to_string(&md_path)
+            .unwrap_or_else(|e| panic!("failed to read {}: {e}", md_path.display()));
+        for (line_no, snippet) in extract_unresolved_rustdoc_links(&content) {
+            unresolved.push(format!("{}:{line_no} -> {snippet}", md_path.display()));
+        }
+    }
+
+    assert!(
+        unresolved.is_empty(),
+        "unresolved rustdoc-style links found in standalone Markdown files (use plain backticks or explicit Markdown link targets):\n{}",
+        unresolved.join("\n")
+    );
+}

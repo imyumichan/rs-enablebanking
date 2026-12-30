@@ -66,7 +66,7 @@ fn build_isolated_clients(
 
 ## 2. DST-Proof Consent Validity (`compute_valid_until`)
 
-Computing `now + 90 days` in local wall time across an autumn DST fall-back adds 1 extra hour and fails `POST /auth` with HTTP `422`. Always use [`compute_valid_until`], which performs pure UTC second arithmetic directly from `aspsp.maximum_consent_validity` minus a safety margin (for example, 1 hour):
+Computing `now + 90 days` in local wall time across an autumn DST fall-back adds 1 extra hour and fails `POST /auth` with HTTP `422`. Always use `compute_valid_until`, which performs pure UTC second arithmetic directly from `aspsp.maximum_consent_validity` minus a safety margin (for example, 1 hour):
 
 ```rust
 use jiff::{SignedDuration, Timestamp};
@@ -88,7 +88,7 @@ assert!(valid_until < now + SignedDuration::from_secs(bank.maximum_consent_valid
 
 Mobile OS suspension and web server request boundaries routinely separate `POST /auth` from the OAuth redirect callback and from subsequent daily syncs.
 
-- **`PendingAuth` (`"rs-enablebanking-pending-auth/1"`):** Serializes via `to_json()` / `from_json()` with `#[serde(deny_unknown_fields)]`. Contains `state`, `authorization_id`, `aspsp`, `redirect_url`, and `requested_valid_until` — never private keys, JWTs, or auth codes. Treat `state` as an integrity-protected CSRF secret bound to the initiating user session.
+- **`PendingAuth` (`"rs-enablebanking-pending-auth/1"`):** Serializes via `to_json()` / `from_json()` with `#[serde(deny_unknown_fields)]`. Contains `format`, `state`, `authorization_id`, `aspsp`, `psu_type`, `redirect_url`, `requested_valid_until`, `psu_id_hash`, and `created_at` — never private keys, JWTs, or auth codes. Treat `state` as an integrity-protected CSRF secret bound to the initiating user session.
 - **`SessionRecord` (`"rs-enablebanking-session/1"`):** Captures the full one-time `AccountResource` list returned by `POST /sessions` (Enable Banking does not repeat all account metadata in `GET /sessions/{id}`). Never embeds RSA private keys, Bearer JWTs, or `AuthCode`s, **but does contain `SessionId` and account PII (IBANs, holder names, postal addresses)**. Callers **must** encrypt persisted `SessionRecord` payloads at rest (e.g., OS Keychain/Keystore, SQLCipher, KMS envelope encryption, or `age`/AEAD with a host-managed key).
 
 ### Verifying the Redirect Callback

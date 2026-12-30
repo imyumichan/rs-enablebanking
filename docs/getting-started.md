@@ -111,20 +111,20 @@ export ENABLEBANKING_PRIVATE_KEY_PATH="/path/to/your-private.pem"
 # 2. Verify RS256 JWT authentication against GET /application
 cargo run -p enablebanking-diagnose -- app
 
-# 3. Start consent & persist PendingAuth (mode 0600); open the printed URL in your system browser
+# 3. Start consent & persist PendingAuth (mode 0600 on Unix); open the printed URL in your system browser
 cargo run -p enablebanking-diagnose -- auth-start \
   --bank "Mock ASPSP" --country FI \
   --redirect-url "https://app.example.test/callback" \
   --pending-out ./local.pending.json
 
-# 4. Paste the redirect callback URL into auth-complete to save SessionRecord (mode 0600)
+# 4. Paste the redirect callback URL into auth-complete to save SessionRecord (mode 0600 on Unix)
 cargo run -p enablebanking-diagnose -- auth-complete \
   --pending ./local.pending.json \
   --callback "https://app.example.test/callback?code=...&state=..." \
   --session-out ./local.session.json
 
 # 5. Fetch normalized balances, signed amounts, effective dates, counterparties, fingerprints,
-#    and pagination completeness as versioned JSON (global `--json` precedes the subcommand)
+#    and pagination completeness as versioned JSON (global `--json` may appear before or after the subcommand)
 cargo run -p enablebanking-diagnose -- --json fetch-all \
   --session ./local.session.json
 ```
