@@ -5,7 +5,7 @@ All notable changes to `rs-enablebanking` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - 2026-12-27
+## [0.1.0] - 2026-12-30
 
 ### Added
 - Initial pure-Rust, read-only Enable Banking (PSD2 AIS) client library (`rs-enablebanking`) implementing all 10 AIS and discovery endpoints with an internal read-only route allowlist.
@@ -18,3 +18,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Real-world ASPSP quirk helpers: `select_balance` (including `ITAV`), `signed_amount` + `has_sign_contradiction`, `effective_date` (`1970-01-01` placeholder skip), directional `counterparty()` (with BLIK `address_line` fallback), and versioned SHA-256 `fingerprint_transactions`.
 - Secret hygiene (`zeroize`, redacted `Debug`, zero-PII `describe_payload_shape`).
 - Unpublished workspace crates: `crates/mockserver` (offline synthetic Enable Banking server over in-process `Transport` and loopback HTTP/1.1) and `crates/diagnose` (`enablebanking-diagnose` read-only CLI with `--json` output + Python subprocess bridge).
+
+[0.1.0]: https://github.com/imyumichan/rs-enablebanking/releases/tag/v0.1.0
