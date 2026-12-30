@@ -1,15 +1,10 @@
-//! Workspace documentation synchronization and link-integrity checks (`doc_check_*`).
+//! Workspace documentation synchronization and integrity checks (`doc_check_*`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 fn repo_root() -> PathBuf {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest_dir
-        .parent()
-        .and_then(Path::parent)
-        .expect("crates/diagnose must live two levels under workspace root")
-        .to_path_buf()
+    xtask::workspace_root().expect("workspace root must resolve")
 }
 
 fn collect_markdown_files(root: &Path) -> Vec<PathBuf> {
@@ -103,26 +98,35 @@ fn extract_markdown_link_targets(content: &str) -> Vec<(usize, String)> {
 }
 
 #[test]
+fn doc_check_generated_sections_are_up_to_date() {
+    let root = repo_root();
+    let pending = xtask::compute_doc_updates(&root)
+        .expect("computing generated documentation sections must succeed");
+    let drifted: Vec<&str> = pending
+        .iter()
+        .filter_map(|item| item.updated.is_some().then_some(item.rel_path))
+        .collect();
+
+    assert!(
+        drifted.is_empty(),
+        "generated documentation sections drifted in: {drifted:?}\nRun `cargo xtask update-docs` to refresh."
+    );
+}
+
+#[test]
 fn doc_check_diagnose_readme_help_matches_cli() {
     let path = repo_root().join("crates/diagnose/README.md");
     let content = fs::read_to_string(&path)
         .expect("crates/diagnose/README.md must exist")
         .replace("\r\n", "\n");
 
-    let begin = "<!-- BEGIN GENERATED HELP -->\n```text\n";
-    let end = "\n```\n<!-- END GENERATED HELP -->";
-
-    let (_, after_begin) = content
-        .split_once(begin)
-        .expect("crates/diagnose/README.md must contain BEGIN GENERATED HELP marker");
-    let (documented, _) = after_begin
-        .split_once(end)
-        .expect("crates/diagnose/README.md must contain END GENERATED HELP marker");
+    let (_, documented, _) = xtask::split_help_block(&content)
+        .expect("crates/diagnose/README.md must contain a single generated help block");
 
     assert_eq!(
         documented,
         enablebanking_diagnose::usage_text(),
-        "crates/diagnose/README.md Command Reference drifted from enablebanking_diagnose::usage_text()"
+        "crates/diagnose/README.md Command Reference drifted; run `cargo xtask update-docs`"
     );
 }
 
@@ -131,8 +135,8 @@ fn doc_check_markdown_relative_links_resolve() {
     let root = repo_root();
     let files = collect_markdown_files(&root);
     assert!(
-        files.len() >= 10,
-        "expected at least 10 markdown files in workspace, found {}",
+        files.len() >= 11,
+        "expected at least 11 markdown files in workspace, found {}",
         files.len()
     );
 

@@ -40,7 +40,7 @@ use crate::wire::describe_payload_shape;
 pub const DEFAULT_BASE_URL: &str = "https://api.enablebanking.com";
 
 /// Defense-in-depth read-only route allowlist covering all 10 AIS & discovery endpoints.
-const ALLOWED_AIS_ROUTES: &[(HttpMethod, &str)] = &[
+pub const ALLOWED_AIS_ROUTES: &[(HttpMethod, &str)] = &[
     (HttpMethod::Get, "/application"),
     (HttpMethod::Get, "/aspsps"),
     (HttpMethod::Post, "/auth"),

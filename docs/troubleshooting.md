@@ -6,18 +6,22 @@ This guide documents `rs-enablebanking`'s strict error classification rules, how
 
 `classify_api_error` inspects Enable Banking's structured `ErrorCode` first and HTTP status second — **never** substring-matching bank `detail` text.
 
+<!-- BEGIN GENERATED ERROR TABLE -->
 | Priority | Trigger (`ErrorCode` or Status Fallback) | `Error` Variant | Consent Valid? | Recommended Action |
 | :---: | --- | --- | :---: | --- |
 | 1 | `EXPIRED_SESSION`, `REVOKED_SESSION`, `CLOSED_SESSION`, `SESSION_DOES_NOT_EXIST`, `WRONG_SESSION_STATUS` | `Error::SessionInvalid { reason, api }` | **No** | Start a new `POST /auth` consent flow and reconcile accounts via `reconcile_session_accounts`. |
-| 2 | `ASPSP_RATE_LIMIT_EXCEEDED` or HTTP `429` | `Error::RateLimited { retry_after, api }` | **Yes** | Honor `retry_after` (parsed & clamped to 7 days) or back off ~6 hours for background syncs. **Never** mark the consent expired! |
+| 2 | `ASPSP_RATE_LIMIT_EXCEEDED`, or HTTP `429` | `Error::RateLimited { retry_after, api }` | **Yes** | Honor `retry_after` (parsed & clamped to 7 days) or back off ~6 hours for background syncs. **Never** mark the consent expired! |
 | 3 | `PSU_HEADER_NOT_PROVIDED`, `PSU_HEADER_INVALID` | `Error::PsuHeader { api }` | **Yes** | Enforce the all-or-nothing rule via `PsuHeaders::validate_for_aspsp`: send either **all** `required_psu_headers` (online) or **none** (`PsuHeaders::background()`). |
 | 4 | `DATE_FROM_IN_FUTURE`, `DATE_TO_WITHOUT_DATE_FROM`, `WRONG_DATE_INTERVAL`, `WRONG_TRANSACTIONS_PERIOD` | `Error::InvalidDatePeriod { api }` | **Yes** | Narrow the window to ≤ 90 days (post-SCA history cap) or retry with `TransactionsFetchStrategy::Longest`. |
 | 5 | `EXPIRED_AUTHORIZATION_CODE`, `WRONG_AUTHORIZATION_CODE`, `ALREADY_AUTHORIZED` | `Error::AuthCode { api }` | N/A | Restart OAuth redirect authorization (`POST /auth`). |
 | 6 | `ASPSP_PSU_ACTION_REQUIRED` | `Error::PsuActionRequired { api }` | Needs user | Prompt the user to complete the bank-side action (KYC, app unlock, etc.). |
 | 7 | `ASPSP_ERROR`, `ASPSP_TIMEOUT`, or HTTP `408`/`500`/`502`/`503`/`504` | `Error::AspspTransient { api }` | **Yes** | Retry with exponential backoff; isolate the failing account so other accounts in the session still sync. |
-| 8 | `UNAUTHORIZED_ACCESS`, `AUTHORIZATION_NOT_PROVIDED`, `UNAUTHORIZED_IP`, `ACCESS_DENIED`, `INVALID_HOST`, `REDIRECT_URI_NOT_ALLOWED`, `NO_ACCOUNTS_ADDED`, or bare HTTP `401`/`403` | `Error::ApplicationAuth { api }` | Unknown | Check `ApplicationId` (`kid`), RSA key pair, system clock skew, IP allowlist, Control Panel activation, or registered `redirect_urls`. |
+| 8 | `ACCESS_DENIED`, `AUTHORIZATION_NOT_PROVIDED`, `UNAUTHORIZED_ACCESS`, `UNAUTHORIZED_IP`, `INVALID_HOST`, `REDIRECT_URI_NOT_ALLOWED`, `NO_ACCOUNTS_ADDED`, or bare HTTP `401`/`403` | `Error::ApplicationAuth { api }` | Unknown | Check `ApplicationId` (`kid`), RSA key pair, system clock skew, IP allowlist, Control Panel activation, or registered `redirect_urls`. |
 | 9 | `ACCOUNT_DOES_NOT_EXIST`, `ASPSP_ACCOUNT_NOT_ACCESSIBLE`, `INVALID_ACCOUNT_ID`, `TRANSACTION_DOES_NOT_EXIST`, or HTTP `404` | `Error::ResourceNotFound { api }` | **Yes** | Account was closed/removed or `AccountUid`/`TransactionHandle` is stale; isolate the account. |
-| 10 | Other `4xx` / unrecognized codes | `Error::Api(api)` | Usually | Inspect `api.status()` and `api.error_code()` (e.g., `WRONG_ASPSP_PROVIDED` → refresh `GET /aspsps` after a bank rebrand). |
+| 10 | Other `4xx` / unrecognized codes (14 remaining `ErrorCode` variants, e.g. `WRONG_ASPSP_PROVIDED`) | `Error::Api(api)` | Usually | Inspect `api.status()` and `api.error_code()` (e.g., `WRONG_ASPSP_PROVIDED` → refresh `GET /aspsps` after a bank rebrand). |
+
+*Auto-generated from all 43 documented `ErrorCode` variants via `classify_api_error` (`cargo xtask update-docs`).*
+<!-- END GENERATED ERROR TABLE -->
 
 ### Why HTTP `429` with `"consented multiplicity"` Is Never `SessionInvalid`
 

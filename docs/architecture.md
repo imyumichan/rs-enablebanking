@@ -65,7 +65,25 @@ flowchart TB
 ### Layer 4: Read-Only AIS Client & Wire Models (`src/client.rs`, `src/models/`)
 
 - **`Client` & `ClientBuilder` (`src/client.rs`):** Cheaply `Clone`-able (`Arc`), holds zero process-global state, and allows multiple isolated Enable Banking applications to share one `Arc<dyn Transport>`.
-- **Compile-Time & Runtime Read-Only Guard:** Default builds compile zero `/payments` types or endpoints and expose no generic raw HTTP write method. As defense-in-depth, every request passes through `enforce_read_only_route` against `ALLOWED_AIS_ROUTES` (the exact 10 AIS & discovery endpoints), returning `Error::ReadOnlyViolation` before requesting a JWT or touching `Transport`.
+- **Compile-Time & Runtime Read-Only Guard:** Default builds compile zero `/payments` types or endpoints and expose no generic raw HTTP write method. As defense-in-depth, every request passes through `enforce_read_only_route` against `ALLOWED_AIS_ROUTES`, returning `Error::ReadOnlyViolation` before requesting a JWT or touching `Transport`.
+
+#### Permitted Read-Only AIS Routes (`ALLOWED_AIS_ROUTES`)
+
+<!-- BEGIN GENERATED ROUTES -->
+| # | Method | Route Template | Purpose |
+| :---: | :---: | --- | --- |
+| 1 | `GET` | `/application` | Inspect registered application metadata (`Client::application`) |
+| 2 | `GET` | `/aspsps` | Discover supported ASPSPs and consent constraints (`Client::aspsps`) |
+| 3 | `POST` | `/auth` | Initiate PSD2 browser OAuth authorization (`Client::start_authorization`) |
+| 4 | `POST` | `/sessions` | Exchange single-use OAuth `code` for session & one-time accounts (`Client::create_session`) |
+| 5 | `GET` | `/sessions/{session_id}` | Inspect live session status and queryable UIDs (`Client::session`) |
+| 6 | `DELETE` | `/sessions/{session_id}` | Idempotently close/revoke an active consent (`Client::revoke_session`) |
+| 7 | `GET` | `/accounts/{account_id}/details` | Fetch refreshed metadata for one account (`Client::account_details`) |
+| 8 | `GET` | `/accounts/{account_id}/balances` | Fetch account balances (`Client::balances`) |
+| 9 | `GET` | `/accounts/{account_id}/transactions` | Fetch paginated account transactions (`Client::transactions_page`, `Client::transactions_all`) |
+| 10 | `GET` | `/accounts/{account_id}/transactions/{transaction_id}` | Fetch single transaction detail by handle (`Client::transaction_details`) |
+<!-- END GENERATED ROUTES -->
+
 - **Wire Models (`src/models/`):** Split by domain (`application.rs`, `aspsp.rs`, `session.rs`, `account.rs`, `balance.rs`, `transaction.rs`, and shared ISO 20022 structures in `mod.rs`). All public wire and query structs/enums (excluding opaque builders) are `#[non_exhaustive]`; outbound requests omit `None`/empty fields so zero JSON `null`s are sent; all PII-bearing models redact sensitive fields in `Debug`.
 
 ### Layer 5: Lifecycle, Pagination, PSU & Quirk Helpers
@@ -74,6 +92,22 @@ flowchart TB
 - **Session Persistence & Reconciliation (`src/session.rs`):** `SessionRecord` (`"rs-enablebanking-session/1"`, `#[serde(deny_unknown_fields)]`), DST-proof pure-UTC `compute_valid_until`, `RevocationOutcome` (`Revoked` vs. `AlreadyEnded` on session-end codes or bare HTTP `404`), and 3-tier deterministic `reconcile_session_accounts` (`PrimaryHash` → `SecondaryHash` → `AccountId`, reporting ties in `ambiguous`).
 - **Bounded, Cycle-Safe Pagination (`src/pagination.rs` + `Client::transactions_all`):** Snapshots `TransactionsQuery` and `PsuHeaders` verbatim across follow-up pages, continues across empty `transactions: []` pages when `continuation_key` is present, tracks all seen cursors in a `HashSet` (catching immediate and multi-step cycles), enforces `max_pages`, and preserves already-fetched pages in `FetchCompleteness::PartialFailure` on any page `k > 1` fault.
 - **PSD2 PSU Headers (`src/psu.rs`):** Typed 8-header `PsuHeaders` container with control-byte/coordinate validation and `validate_for_aspsp` enforcing Enable Banking's all-or-nothing rule (`PsuMode::Background` vs. `PsuMode::Online`).
+
+#### Supported PSD2 `Psu-*` Headers (`ALL_PSU_HEADERS`)
+
+<!-- BEGIN GENERATED PSU HEADERS -->
+| HTTP Header | Rust Constant | Builder Method |
+| --- | --- | --- |
+| `Psu-Ip-Address` | `PSU_IP_ADDRESS` | `PsuHeaders::ip_address` |
+| `Psu-User-Agent` | `PSU_USER_AGENT` | `PsuHeaders::user_agent` |
+| `Psu-Referer` | `PSU_REFERER` | `PsuHeaders::referer` |
+| `Psu-Accept` | `PSU_ACCEPT` | `PsuHeaders::accept` |
+| `Psu-Accept-Charset` | `PSU_ACCEPT_CHARSET` | `PsuHeaders::accept_charset` |
+| `Psu-Accept-Encoding` | `PSU_ACCEPT_ENCODING` | `PsuHeaders::accept_encoding` |
+| `Psu-Accept-Language` | `PSU_ACCEPT_LANGUAGE` | `PsuHeaders::accept_language` |
+| `Psu-Geo-Location` | `PSU_GEO_LOCATION` | `PsuHeaders::geo_location` / `PsuHeaders::geo_location_raw` |
+<!-- END GENERATED PSU HEADERS -->
+
 - **Lossless Quirk Helpers (`src/helpers.rs`):** `select_balance` (including `ITAV`-only accounts), `Transaction::signed_amount` + `has_sign_contradiction` + `has_negative_debit_wire_amount`, `Transaction::effective_date` (skipping `<= 1970-01-01`), directional `Transaction::counterparty` + `CounterpartyView::display_name` (BLIK `address_line` fallback), and versioned SHA-256 `fingerprint_transactions` (`"eb-fp1:<hex>"`).
 
 ## Workspace Utilities (`crates/mockserver`, `crates/diagnose`, `scripts/`)

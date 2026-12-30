@@ -29,6 +29,18 @@ pub const PSU_ACCEPT_LANGUAGE: &str = "Psu-Accept-Language";
 /// Canonical header name for the PSU geographic location (`Psu-Geo-Location`).
 pub const PSU_GEO_LOCATION: &str = "Psu-Geo-Location";
 
+/// Complete list of all 8 canonical PSD2 `Psu-*` header names supported by [`PsuHeaders`].
+pub const ALL_PSU_HEADERS: &[&str] = &[
+    PSU_IP_ADDRESS,
+    PSU_USER_AGENT,
+    PSU_REFERER,
+    PSU_ACCEPT,
+    PSU_ACCEPT_CHARSET,
+    PSU_ACCEPT_ENCODING,
+    PSU_ACCEPT_LANGUAGE,
+    PSU_GEO_LOCATION,
+];
+
 /// Effective PSD2 access mode determined from a [`PsuHeaders`] container.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PsuMode {

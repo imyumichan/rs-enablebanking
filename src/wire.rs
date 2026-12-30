@@ -245,6 +245,9 @@ macro_rules! define_wire_enum {
         }
 
         impl $name {
+            /// All documented canonical wire values for this enum (excluding [`Self::Unknown`]).
+            pub const ALL_KNOWN_WIRE_VALUES: &'static [&'static str] = &[$($primary,)+];
+
             /// Return the canonical Enable Banking wire string for this value.
             #[must_use]
             pub fn as_str(&self) -> &str {

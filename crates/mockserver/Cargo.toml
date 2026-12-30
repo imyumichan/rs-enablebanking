@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 publish = false
+description = "Stateful offline synthetic Enable Banking API server (in-process Transport and loopback HTTP/1.1)"
 
 [dependencies]
 rs-enablebanking = { path = "../..", default-features = false }

@@ -11,32 +11,40 @@ Thank you for contributing to `rs-enablebanking`. This guide covers local setup,
 
 ## Workspace Layout
 
-```text
-rs-enablebanking/
-├── src/                      # Publishable `rs-enablebanking` library crate
-│   ├── lib.rs                # Crate root: public re-exports, feature gates, docs.rs doc_cfg, Markdown doctests
-│   ├── types.rs              # Layer 1: AccountUid, IdentificationHash, EntryReference, TransactionHandle, Amount, Currency, DateRange, Iban
-│   ├── secret.rs             # Layer 1: Zeroized, redacted BearerToken, AuthCode, SessionId
-│   ├── clock.rs              # Layer 1: Injectable Clock trait & SystemClock
-│   ├── wire.rs               # Layer 1: Resilient serde helpers, define_wire_enum!, describe_payload_shape
-│   ├── error.rs              # Layer 1: Error, ApiError, ErrorCode (43 + Unknown), classify_api_error, parse_retry_after
-│   ├── auth.rs               # Layer 2: Async TokenProvider trait & optional LocalRsaTokenProvider (`local-jwt`)
-│   ├── transport.rs          # Layer 3: Async Transport trait & optional rustls HttpTransport (`http`)
-│   ├── client.rs             # Layer 4: Read-only Client, ClientBuilder, ALLOWED_AIS_ROUTES, all 10 AIS endpoints
-│   ├── models/               # Layer 4: Wire models (application, aspsp, session, account, balance, transaction, ISO 20022)
-│   ├── callback.rs           # Layer 5: PendingAuth, generate_csrf_state, constant-time parse_auth_callback
-│   ├── session.rs            # Layer 5: SessionRecord, compute_valid_until, RevocationOutcome, reconcile_session_accounts
-│   ├── pagination.rs         # Layer 5: TransactionsQuery, PaginationOptions, TransactionPageSet, FetchCompleteness
-│   ├── psu.rs                # Layer 5: 8-header PsuHeaders & validate_for_aspsp all-or-nothing guard
-│   └── helpers.rs            # Layer 5: select_balance, signed_amount, effective_date, counterparty, fingerprint_transactions
-├── crates/
-│   ├── mockserver/           # Unpublished (`publish = false`) in-process & loopback HTTP/1.1 synthetic Enable Banking server
-│   └── diagnose/             # Unpublished (`publish = false`) read-only live-bank/sandbox CLI (`enablebanking-diagnose`)
-├── examples/                 # Compile-checked library examples (`sandbox_smoke`, `custom_token_provider`)
-├── scripts/                  # Unpublished helper scripts (`enablebanking_cli_bridge.py`)
-├── tests/                    # Offline integration, quirk, security/canary, transport, and proptest suites
-└── docs/                     # Developer guides (included in published crate for doctests)
-```
+*(Generated from `Cargo.toml` and `//!` module docs via `cargo xtask update-docs`.)*
+
+<!-- BEGIN GENERATED WORKSPACE LAYOUT -->
+### Library Modules (`src/`)
+
+| Module | Summary (from `//!` module docs) |
+| --- | --- |
+| `src/auth.rs` | Pluggable async `TokenProvider` key custody and optional pure-Rust RS256 local signer. |
+| `src/callback.rs` | Cross-process `PendingAuth` persistence, CSPRNG CSRF state generation, and constant-time OAuth 2.0 redirect callback verification. |
+| `src/client.rs` | Read-only Enable Banking AIS `Client`, `ClientBuilder`, and defense-in-depth route allowlist covering all 10 AIS and discovery endpoints. |
+| `src/clock.rs` | Injectable wall-clock abstraction for deterministic JWT, expiry, and `Retry-After` logic. |
+| `src/error.rs` | Semantic error taxonomy, all 43 Enable Banking `ErrorCode`s, strict `ErrorCode`-first classification, and defensive HTTP `Retry-After` parsing. |
+| `src/helpers.rs` | Pure, lossless helpers guarding against recurring real-world European ASPSP quirks. |
+| `src/models/` | Enable Banking AIS wire models and common ISO 20022 structures. |
+| `src/pagination.rs` | Transaction query construction and bounded, cycle-safe, partial-result-preserving pagination types (`GET /accounts/{uid}/transactions`). |
+| `src/psu.rs` | PSD2 Payment Services User (`Psu-*`) header container and all-or-nothing validator. |
+| `src/secret.rs` | Zeroized, redacted secret wrappers for Enable Banking tokens, authorization codes, and session identifiers. |
+| `src/session.rs` | Session persistence (`SessionRecord`), DST-proof consent validity computation, idempotent revocation outcomes, and cross-session account reconciliation. |
+| `src/transport.rs` | Sans-I/O async `Transport` abstraction and optional hardened `HttpTransport`. |
+| `src/types.rs` | Compile-time distinct identity newtypes and validated financial domain primitives. |
+| `src/wire.rs` | Resilient wire-format serde helpers, forward-compatible enum macro, and zero-PII structural JSON shape renderer. |
+
+### Companion Workspace Crates & Directories
+
+| Path | Purpose |
+| --- | --- |
+| [`crates/mockserver/`](crates/mockserver/README.md) | Stateful offline synthetic Enable Banking API server (in-process Transport and loopback HTTP/1.1) (`publish = false`) |
+| [`crates/diagnose/`](crates/diagnose/README.md) | Read-only Enable Banking live-bank and sandbox diagnostic CLI built on rs-enablebanking (`publish = false`) |
+| [`crates/xtask/`](crates/xtask/README.md) | Internal workspace maintenance and documentation automation tasks for rs-enablebanking (`publish = false`) |
+| `examples/` | Compile-checked library examples (`sandbox_smoke`, `custom_token_provider`) |
+| `scripts/` | Unpublished helper scripts (`enablebanking_cli_bridge.py`) |
+| `tests/` | Offline integration, quirk, security/canary, transport, and proptest suites |
+| `docs/` | Developer guides (included in published crate for doctests) |
+<!-- END GENERATED WORKSPACE LAYOUT -->
 
 ## Engineering & Security Rules
 
@@ -64,20 +72,7 @@ All contributions must uphold the crate's non-negotiable invariants:
    - `#![warn(missing_docs)]` is enabled, and CI runs rustdoc with `RUSTDOCFLAGS="-D warnings"` under both `--no-default-features` and `--workspace --all-features`.
    - Annotate feature-gated public items with `#[cfg_attr(docsrs, doc(cfg(feature = "...")))]` so `docs.rs` renders feature badges, and avoid intra-doc links to feature-gated items from always-compiled docs so `--no-default-features` rustdoc stays warning-free.
    - Rust code blocks in `README.md`, `docs/getting-started.md`, `docs/consent-and-key-custody.md`, `docs/troubleshooting.md`, and `crates/mockserver/README.md` are compile-checked/executed via `#[cfg(doctest)]`.
-   - Keep `crates/diagnose/README.md` synchronized with `enablebanking-diagnose --help` (enforced by `doc_check_*` tests in CI).
-
-### Code-to-Documentation Checklist
-
-When changing public APIs, CLI flags, or protocol behavior, review and update the matching docs:
-
-| Changed Area | Docs to Review / Refresh |
-| --- | --- |
-| `src/lib.rs`, `Cargo.toml` (features, exports) | [src/lib.rs](src/lib.rs), [README.md](README.md), [docs/architecture.md](docs/architecture.md) |
-| `src/auth.rs`, `src/callback.rs`, `src/session.rs` | [docs/consent-and-key-custody.md](docs/consent-and-key-custody.md), [docs/getting-started.md](docs/getting-started.md), [docs/architecture.md](docs/architecture.md) |
-| `src/client.rs`, `src/models/`, `src/pagination.rs`, `src/helpers.rs` | [docs/troubleshooting.md](docs/troubleshooting.md), [docs/architecture.md](docs/architecture.md), [README.md](README.md) |
-| `src/error.rs`, `src/psu.rs`, `src/wire.rs` | [docs/troubleshooting.md](docs/troubleshooting.md), [docs/architecture.md](docs/architecture.md) |
-| `crates/diagnose/` (CLI flags, env vars, subcommands) | [crates/diagnose/README.md](crates/diagnose/README.md), [README.md](README.md), [docs/getting-started.md](docs/getting-started.md), `scripts/enablebanking_cli_bridge.py` |
-| `crates/mockserver/` (defaults, scenarios, helpers) | [crates/mockserver/README.md](crates/mockserver/README.md) |
+   - Keep generated tables and CLI docs synchronized via `cargo xtask update-docs` (enforced by `cargo xtask check-docs` and `doc_check_*` tests in CI).
 
 ## Running the Full CI Verification Suite Locally
 

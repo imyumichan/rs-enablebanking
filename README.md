@@ -26,7 +26,14 @@ A clean-room, pure-Rust **Enable Banking (PSD2 AIS)** client library with plugga
 
 ## Installation & Cargo Features
 
+<!-- BEGIN GENERATED FEATURES -->
 Minimum Supported Rust Version (MSRV): **Rust 1.88** (Edition 2024).
+
+| Feature | Default | Description |
+| --- | :---: | --- |
+| `http` | Yes | Enables `HttpTransport` (`reqwest 0.12` + `rustls`, no OpenSSL / `native-tls` / `aws-lc-rs`) |
+| `local-jwt` | No | Enables 100% pure-Rust `LocalRsaTokenProvider` (`rsa 0.10` + `base64`, zero C/asm) |
+<!-- END GENERATED FEATURES -->
 
 ```toml
 # Default (distributed mobile / SaaS with custom async TokenProvider + rustls HttpTransport):
@@ -41,11 +48,6 @@ rs-enablebanking = { version = "0.1", features = ["local-jwt"] }
 [dependencies]
 rs-enablebanking = { version = "0.1", default-features = false }
 ```
-
-| Feature | Default | Description |
-| --- | :---: | --- |
-| `http` | Yes | Enables `HttpTransport` (`reqwest 0.12` + `rustls`, no OpenSSL / `native-tls` / `aws-lc-rs`) |
-| `local-jwt` | No | Enables 100% pure-Rust `LocalRsaTokenProvider` (`rsa 0.10` + `base64`, zero C/asm) |
 
 ## Quick Start
 

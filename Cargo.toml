@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/mockserver", "crates/diagnose"]
+members = [".", "crates/mockserver", "crates/diagnose", "crates/xtask"]
 resolver = "3"
 
 [package]
@@ -15,6 +15,7 @@ documentation = "https://docs.rs/rs-enablebanking"
 keywords = ["enablebanking", "open-banking", "psd2", "banking", "ais"]
 categories = ["api-bindings", "finance"]
 exclude = [
+    ".cargo/",
     ".github/",
     ".githooks/",
     "AGENTS.md",

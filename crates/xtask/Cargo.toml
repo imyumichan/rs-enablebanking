@@ -1,0 +1,13 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "Internal workspace maintenance and documentation automation tasks for rs-enablebanking"
+
+[dependencies]
+enablebanking-diagnose = { path = "../diagnose" }
+jiff = "0.2"
+rs-enablebanking = { path = "../..", default-features = false }
