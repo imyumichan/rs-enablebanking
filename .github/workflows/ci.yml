@@ -53,6 +53,12 @@ jobs:
           command: check
           arguments: --all-features
 
+      - name: "Policy: Enforce Conventional Commit PR title (for git-cliff)"
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: cargo xtask check-commit-subject "$PR_TITLE"
+
       - name: "Package: Verify publishable file list and build tarball"
         run: |
           cargo package -p rs-enablebanking --list

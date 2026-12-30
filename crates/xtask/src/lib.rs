@@ -1115,6 +1115,54 @@ pub fn run_check_doc_impact(
     Err(io::Error::other(report).into())
 }
 
+/// Allowed Conventional Commit types for automated `git-cliff` changelog generation.
+pub const CONVENTIONAL_COMMIT_TYPES: &[&str] = &[
+    "feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert",
+    "security",
+];
+
+/// Validate that a commit subject or PR title conforms to Conventional Commits
+/// (`<type>[(<scope>)][!]: <description>`).
+pub fn validate_conventional_commit_subject(subject: &str) -> Result<(), String> {
+    let trimmed = subject.trim();
+    let Some((prefix, desc)) = trimmed.split_once(": ") else {
+        return Err(format!(
+            "subject '{trimmed}' must match '<type>[(<scope>)][!]: <description>'"
+        ));
+    };
+    if desc.trim().is_empty() {
+        return Err(format!("subject '{trimmed}' has an empty description"));
+    }
+
+    let prefix = prefix.strip_suffix('!').unwrap_or(prefix);
+    let (commit_type, scope) = match prefix.split_once('(') {
+        Some((ty, rest)) => {
+            let Some(sc) = rest.strip_suffix(')') else {
+                return Err(format!("unclosed scope parenthesis in '{trimmed}'"));
+            };
+            (ty, Some(sc))
+        }
+        None => (prefix, None),
+    };
+
+    if !CONVENTIONAL_COMMIT_TYPES.contains(&commit_type) {
+        return Err(format!(
+            "unsupported Conventional Commit type '{commit_type}'; allowed: {}",
+            CONVENTIONAL_COMMIT_TYPES.join(", ")
+        ));
+    }
+    if let Some(sc) = scope
+        && (sc.is_empty()
+            || !sc.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'/' | b',' | b'.')
+            }))
+    {
+        return Err(format!("invalid commit scope '({sc})' in '{trimmed}'"));
+    }
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1213,5 +1261,34 @@ mod tests {
                 .expected_docs
                 .contains(&"crates/diagnose/README.md")
         );
+    }
+
+    #[test]
+    fn conventional_commit_validator_accepts_valid_and_rejects_invalid_subjects() {
+        for ok in [
+            "feat(helpers): include note in fingerprints",
+            "fix: handle empty continuation_key",
+            "refactor(client,transport)!: tighten allowlist signature",
+            "ci(docs): enforce doc-impact gate",
+            "chore(release): prepare v0.2.0",
+        ] {
+            assert!(
+                validate_conventional_commit_subject(ok).is_ok(),
+                "expected '{ok}' to pass"
+            );
+        }
+
+        for bad in [
+            "Add new feature",
+            "feat: ",
+            "unknown(scope): bad type",
+            "feat(unclosed: missing paren",
+            "feat(): empty scope",
+        ] {
+            assert!(
+                validate_conventional_commit_subject(bad).is_err(),
+                "expected '{bad}' to fail"
+            );
+        }
     }
 }

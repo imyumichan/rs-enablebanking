@@ -14,6 +14,7 @@ enum Task {
     UpdateDocs,
     CheckDocs,
     CheckDocImpact { base: String, allow_skip: bool },
+    CheckCommitSubject(String),
     Help,
 }
 
@@ -26,6 +27,7 @@ fn usage() -> &'static str {
         "  check-docs                          Fail if any generated documentation section is out of date\n",
         "  check-doc-impact --base <ref>       Check whether public API / CLI / feature diffs updated mapped docs\n",
         "                   [--allow-skip]     Skip impact failure (e.g. when PR has `docs-not-needed` label)\n",
+        "  check-commit-subject <subject>      Validate a PR title or commit subject uses Conventional Commits\n",
         "\n",
         "Options:\n",
         "  -h, --help                          Show this help message",
@@ -74,6 +76,15 @@ where
             }
             let base = base.ok_or_else(|| "check-doc-impact requires --base <ref>".to_owned())?;
             Ok(Task::CheckDocImpact { base, allow_skip })
+        }
+        "check-commit-subject" => {
+            let subject = iter
+                .next()
+                .ok_or_else(|| "check-commit-subject requires <subject>".to_owned())?;
+            if let Some(extra) = iter.next() {
+                return Err(format!("unexpected extra argument '{}'", extra.as_ref()));
+            }
+            Ok(Task::CheckCommitSubject(subject.as_ref().to_owned()))
         }
         "-h" | "--help" => {
             if let Some(extra) = iter.next() {
@@ -128,6 +139,18 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Task::CheckCommitSubject(subject) => {
+            match xtask::validate_conventional_commit_subject(&subject) {
+                Ok(()) => {
+                    println!("valid Conventional Commit subject");
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
     }
 }
 
@@ -153,6 +176,12 @@ mod tests {
                 allow_skip: true,
             })
         );
+        assert_eq!(
+            parse_task(["check-commit-subject", "feat(xtask): add validator"]),
+            Ok(Task::CheckCommitSubject(
+                "feat(xtask): add validator".to_owned()
+            ))
+        );
         assert_eq!(parse_task(["-h"]), Ok(Task::Help));
         assert_eq!(parse_task(["--help"]), Ok(Task::Help));
 
@@ -162,5 +191,6 @@ mod tests {
         assert!(parse_task(["update-docs", "extra"]).is_err());
         assert!(parse_task(["check-doc-impact"]).is_err());
         assert!(parse_task(["check-doc-impact", "--base"]).is_err());
+        assert!(parse_task(["check-commit-subject"]).is_err());
     }
 }
