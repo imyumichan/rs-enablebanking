@@ -582,13 +582,17 @@ mod http_impl {
         }
 
         #[test]
-        fn validate_url_enforces_loopback_opt_in_for_ipv6_and_localhost() {
+        fn validate_url_enforces_loopback_opt_in_for_ipv4_ipv6_and_localhost() {
             let strict = HttpTransport::new().unwrap();
             let loopback = HttpTransport::new()
                 .unwrap()
                 .allow_insecure_loopback_for_tests(true);
 
-            for url in ["http://[::1]:8080/x", "http://localhost:8080/x"] {
+            for url in [
+                "http://127.0.0.1:8080/x",
+                "http://[::1]:8080/x",
+                "http://localhost:8080/x",
+            ] {
                 let err = strict.validate_url(url).unwrap_err();
                 assert_eq!(err.kind, TransportErrorKind::InsecureUrl);
 
@@ -603,11 +607,14 @@ mod http_impl {
                 .unwrap()
                 .allow_insecure_loopback_for_tests(true);
 
-            let remote_http = loopback.validate_url("http://example.com/x").unwrap_err();
-            assert_eq!(remote_http.kind, TransportErrorKind::InsecureUrl);
-
-            let ftp_loopback = loopback.validate_url("ftp://127.0.0.1/x").unwrap_err();
-            assert_eq!(ftp_loopback.kind, TransportErrorKind::InsecureUrl);
+            for url in [
+                "http://example.com/x",
+                "http://127.0.0.2/x",
+                "ftp://127.0.0.1/x",
+            ] {
+                let err = loopback.validate_url(url).unwrap_err();
+                assert_eq!(err.kind, TransportErrorKind::InsecureUrl);
+            }
         }
 
         #[test]

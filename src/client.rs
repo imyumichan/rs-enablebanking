@@ -717,20 +717,56 @@ mod unit_tests {
     use super::*;
 
     #[test]
-    fn read_only_route_allowlist_blocks_payment_and_write_routes() {
-        assert!(enforce_read_only_route(HttpMethod::Get, "/application").is_ok());
-        assert!(enforce_read_only_route(HttpMethod::Post, "/auth").is_ok());
-        assert!(enforce_read_only_route(HttpMethod::Delete, "/sessions/{session_id}").is_ok());
+    fn read_only_route_allowlist_contains_and_allows_exact_10_ais_routes() {
+        let expected_allowed = [
+            (HttpMethod::Get, "/application"),
+            (HttpMethod::Get, "/aspsps"),
+            (HttpMethod::Post, "/auth"),
+            (HttpMethod::Post, "/sessions"),
+            (HttpMethod::Get, "/sessions/{session_id}"),
+            (HttpMethod::Delete, "/sessions/{session_id}"),
+            (HttpMethod::Get, "/accounts/{account_id}/details"),
+            (HttpMethod::Get, "/accounts/{account_id}/balances"),
+            (HttpMethod::Get, "/accounts/{account_id}/transactions"),
+            (
+                HttpMethod::Get,
+                "/accounts/{account_id}/transactions/{transaction_id}",
+            ),
+        ];
 
-        for (method, path) in [
+        assert_eq!(ALLOWED_AIS_ROUTES.len(), expected_allowed.len());
+        for (method, path) in expected_allowed {
+            assert!(ALLOWED_AIS_ROUTES.contains(&(method, path)));
+            assert!(enforce_read_only_route(method, path).is_ok());
+        }
+    }
+
+    #[test]
+    fn read_only_route_allowlist_blocks_payment_write_and_wrong_method_routes() {
+        for (expected_method, expected_path) in [
             (HttpMethod::Post, "/payments"),
             (HttpMethod::Get, "/payments/{payment_id}"),
             (HttpMethod::Post, "/payments/{payment_id}/submit"),
             (HttpMethod::Delete, "/payments/{payment_id}"),
             (HttpMethod::Post, "/accounts/{account_id}/transactions"),
+            (HttpMethod::Delete, "/accounts/{account_id}/details"),
+            (HttpMethod::Post, "/accounts/{account_id}/balances"),
+            (HttpMethod::Get, "/auth"),
+            (HttpMethod::Delete, "/application"),
+            (HttpMethod::Post, "/aspsps"),
+            (HttpMethod::Get, "/sessions"),
+            (HttpMethod::Post, "/sessions/{session_id}"),
         ] {
-            let err = enforce_read_only_route(method, path).unwrap_err();
-            assert!(matches!(err, Error::ReadOnlyViolation { .. }));
+            let err = enforce_read_only_route(expected_method, expected_path).unwrap_err();
+            let Error::ReadOnlyViolation {
+                method: actual_method,
+                path: actual_path,
+            } = err
+            else {
+                panic!("expected ReadOnlyViolation, got {err:?}");
+            };
+            assert_eq!(actual_method, expected_method.as_str());
+            assert_eq!(actual_path, expected_path);
         }
     }
 }
