@@ -11,12 +11,13 @@ use jiff::civil::Date;
 use mockserver::MockServer;
 use rs_enablebanking::{
     AccountIdentification, AccountUid, Amount, ApplicationId, AspspRef, AspspsFilter,
-    AuthTokenError, AuthorizationId, BearerToken, BoxFuture, Client, CountryCode,
-    CreditDebitIndicator, Currency, EntryReference, Error, FinancialInstitutionIdentification,
-    GenericIdentification, Iban, IdentificationHash, PSU_ACCEPT, PSU_ACCEPT_CHARSET,
-    PSU_ACCEPT_ENCODING, PSU_ACCEPT_LANGUAGE, PSU_GEO_LOCATION, PSU_IP_ADDRESS, PSU_REFERER,
-    PSU_USER_AGENT, PartyIdentification, PostalAddress, PsuHeaders, PsuType, SchemeName, Service,
-    TokenProvider, Transaction, TransactionHandle, fingerprint_transactions,
+    AuthTokenError, AuthorizationId, BankTransactionCode, BearerToken, BoxFuture, Client,
+    CountryCode, CreditDebitIndicator, Currency, EntryReference, Error,
+    FinancialInstitutionIdentification, GenericIdentification, Iban, IdentificationHash,
+    PSU_ACCEPT, PSU_ACCEPT_CHARSET, PSU_ACCEPT_ENCODING, PSU_ACCEPT_LANGUAGE, PSU_GEO_LOCATION,
+    PSU_IP_ADDRESS, PSU_REFERER, PSU_USER_AGENT, PartyIdentification, PostalAddress, PsuHeaders,
+    PsuType, SchemeName, Service, TokenProvider, Transaction, TransactionHandle,
+    fingerprint_transactions,
 };
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -818,6 +819,158 @@ fn transaction_fingerprint_display_and_base_digest_edge_cases() {
         Some(Amount::new(Decimal::from_str("1000.01").unwrap(), eur));
     let fp_rich_diff = &fingerprint_transactions(&[tx_rich_diff_bal])[0];
     assert_ne!(fp_rich_a, fp_rich_diff);
+}
+
+fn tx_with_note_and_btc(
+    base: &Transaction,
+    note: Option<&str>,
+    btc: Option<[Option<&str>; 3]>,
+) -> Transaction {
+    let mut tx = base.clone();
+    tx.note = note.map(str::to_owned);
+    tx.bank_transaction_code = btc.map(|[description, code, sub_code]| {
+        let mut b = BankTransactionCode::default();
+        b.description = description.map(str::to_owned);
+        b.code = code.map(str::to_owned);
+        b.sub_code = sub_code.map(str::to_owned);
+        b
+    });
+    tx
+}
+
+#[test]
+fn transaction_fingerprint_incorporates_note_and_bank_transaction_code_fields() {
+    let base = minimal_tx("49.90", "DBIT");
+    let cases = [
+        (None, None),
+        (Some("Coffee at airport"), None),
+        (Some("Coffee at station"), None),
+        (None, Some([Some("Card payment"), None, None])),
+        (None, Some([Some("Wire transfer"), None, None])),
+        (None, Some([None, Some("PMNT"), None])),
+        (None, Some([None, Some("CAMT"), None])),
+        (None, Some([None, None, Some("RCDT")])),
+        (None, Some([None, None, Some("ICDT")])),
+    ];
+
+    let mut unique_fps = std::collections::HashSet::new();
+    for (note, btc) in cases {
+        let fp = fingerprint_transactions(&[tx_with_note_and_btc(&base, note, btc)])
+            .pop()
+            .unwrap();
+        assert!(
+            unique_fps.insert(fp.clone()),
+            "expected distinct eb-fp1 digest for variant, collision on {fp}"
+        );
+    }
+    assert_eq!(unique_fps.len(), cases.len());
+
+    // Determinism and per-slice occurrence disambiguation remain intact with note + BTC populated.
+    let full_btc = Some([Some("SEPA Credit Transfer"), Some("PMNT"), Some("RCDT")]);
+    let full = tx_with_note_and_btc(&base, Some("Coffee at airport"), full_btc);
+    let other_note = tx_with_note_and_btc(&base, Some("Different note"), full_btc);
+
+    let slice = [full.clone(), other_note.clone(), full];
+    let fps_run1 = fingerprint_transactions(&slice);
+    assert_eq!(fps_run1, fingerprint_transactions(&slice));
+    assert_ne!(fps_run1[0], fps_run1[2]);
+    assert_ne!(fps_run1[0], fps_run1[1]);
+    // Occurrence 0 of `other_note` is unaffected by `full` preceding it in the slice.
+    assert_eq!(fps_run1[1], fingerprint_transactions(&[other_note])[0]);
+}
+
+#[test]
+fn transaction_fingerprint_normalizes_empty_whitespace_and_padded_note_and_btc() {
+    let base = minimal_tx("18.25", "CRDT");
+    let fp_of = |note, btc| {
+        fingerprint_transactions(&[tx_with_note_and_btc(&base, note, btc)])
+            .pop()
+            .unwrap()
+    };
+    let base_fp = fp_of(None, None);
+
+    // Equivalent empty / whitespace-only variants must normalize identically to None tags.
+    for (label, note, btc) in [
+        ("note_empty", Some(""), None),
+        ("note_ws", Some("  \t\r\n  "), None),
+        ("btc_default", None, Some([None, None, None])),
+        (
+            "btc_all_ws",
+            None,
+            Some([Some("   "), Some(""), Some("\t\n ")]),
+        ),
+        (
+            "combined_ws",
+            Some("   "),
+            Some([Some("\t"), Some("  "), Some("")]),
+        ),
+    ] {
+        assert_eq!(
+            fp_of(note, btc),
+            base_fp,
+            "variant '{label}' should normalize identically to None tags"
+        );
+    }
+
+    // Trimmed vs padded non-empty note and bank_transaction_code fields produce identical digests.
+    assert_eq!(
+        fp_of(
+            Some("Monthly subscription"),
+            Some([Some("Direct Debit"), Some("PMNT"), Some("IDDT")]),
+        ),
+        fp_of(
+            Some("  \tMonthly subscription\n "),
+            Some([
+                Some("  Direct Debit \t"),
+                Some("\nPMNT  "),
+                Some(" IDDT\r\n"),
+            ]),
+        ),
+    );
+}
+
+#[test]
+fn transaction_fingerprint_domain_separates_adjacent_note_and_btc_fields() {
+    let base = minimal_tx("10.00", "DBIT");
+    let fp_of = |note, btc| {
+        fingerprint_transactions(&[tx_with_note_and_btc(&base, note, btc)])
+            .pop()
+            .unwrap()
+    };
+
+    for (label, (note_a, btc_a), (note_b, btc_b)) in [
+        (
+            "code/sub_code",
+            (None, Some([None, Some("AB"), Some("C")])),
+            (None, Some([None, Some("A"), Some("BC")])),
+        ),
+        (
+            "description/code",
+            (None, Some([Some("AB"), Some("C"), None])),
+            (None, Some([Some("A"), Some("BC"), None])),
+        ),
+        (
+            "note/description",
+            (Some("AB"), Some([Some("C"), None, None])),
+            (Some("A"), Some([Some("BC"), None, None])),
+        ),
+        (
+            "slot note vs description",
+            (Some("SAME"), None),
+            (None, Some([Some("SAME"), None, None])),
+        ),
+        (
+            "slot code vs sub_code",
+            (None, Some([None, Some("SAME"), None])),
+            (None, Some([None, None, Some("SAME")])),
+        ),
+    ] {
+        assert_ne!(
+            fp_of(note_a, btc_a),
+            fp_of(note_b, btc_b),
+            "expected domain separation for {label}"
+        );
+    }
 }
 
 // ============================================================================

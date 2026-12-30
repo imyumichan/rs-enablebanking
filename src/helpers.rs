@@ -292,6 +292,19 @@ impl fmt::Display for TransactionFingerprint {
 /// Compute deterministic, versioned SHA-256 content fingerprints for a complete transaction
 /// slice, disambiguating identical same-day purchases via per-slice occurrence numbering.
 ///
+/// The `eb-fp1` digest hashes the following length-prefixed transaction fields (plus the
+/// per-slice occurrence index):
+/// - `booking_date`, `value_date`, `transaction_date`
+/// - normalized [`Transaction::signed_amount`], `transaction_amount.currency`,
+///   `credit_debit_indicator`, `status`
+/// - directional counterparty [`CounterpartyView::display_name`] and account identifier
+///   (`iban` or `other.identification`)
+/// - `reference_number`
+/// - trimmed non-empty `remittance_information` lines (joined with `'\n'`)
+/// - normalized `balance_after_transaction` (`amount:currency`)
+/// - trimmed non-empty `note`
+/// - trimmed non-empty `bank_transaction_code` fields (`description`, `code`, `sub_code`)
+///
 /// Returns one [`TransactionFingerprint`] per input transaction in matching order.
 ///
 /// # Examples
@@ -387,10 +400,40 @@ fn compute_base_digest(tx: &Transaction) -> [u8; 32] {
         .map(|bal| format!("{}:{}", bal.amount.normalize(), bal.currency.as_str()));
     update_opt_str(&mut hasher, balance_after.as_deref());
 
+    update_opt_str(&mut hasher, trim_non_empty(tx.note.as_deref()));
+    update_opt_str(
+        &mut hasher,
+        trim_non_empty(
+            tx.bank_transaction_code
+                .as_ref()
+                .and_then(|b| b.description.as_deref()),
+        ),
+    );
+    update_opt_str(
+        &mut hasher,
+        trim_non_empty(
+            tx.bank_transaction_code
+                .as_ref()
+                .and_then(|b| b.code.as_deref()),
+        ),
+    );
+    update_opt_str(
+        &mut hasher,
+        trim_non_empty(
+            tx.bank_transaction_code
+                .as_ref()
+                .and_then(|b| b.sub_code.as_deref()),
+        ),
+    );
+
     let digest = hasher.finalize();
     let mut out = [0u8; 32];
     out.copy_from_slice(&digest);
     out
+}
+
+fn trim_non_empty(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|s| !s.is_empty())
 }
 
 fn update_str(hasher: &mut Sha256, value: &str) {
