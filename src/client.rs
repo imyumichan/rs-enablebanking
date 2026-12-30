@@ -279,7 +279,7 @@ impl Client {
             request.state.clone(),
             auth_response.authorization_id.clone(),
             request.aspsp.clone(),
-            request.psu_type.as_ref().map(|p| p.as_str().to_owned()),
+            request.psu_type.clone(),
             request.redirect_url.clone(),
             request.access.valid_until,
             auth_response.psu_id_hash.clone(),

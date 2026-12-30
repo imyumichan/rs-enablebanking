@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::error::{Error, Result};
+use crate::models::aspsp::PsuType;
 use crate::secret::AuthCode;
 use crate::transport::sanitize_url_for_debug;
 use crate::types::{AspspRef, AuthorizationId};
@@ -35,7 +36,7 @@ pub struct PendingAuth {
     pub aspsp: AspspRef,
     /// Optional PSU type (`personal` / `business`) requested during authorization.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub psu_type: Option<String>,
+    pub psu_type: Option<PsuType>,
     /// Redirect URI supplied to `POST /auth`.
     pub redirect_url: String,
     /// Requested UTC consent expiration (`access.valid_until`).
@@ -54,7 +55,7 @@ impl PendingAuth {
         state: impl Into<String>,
         authorization_id: AuthorizationId,
         aspsp: AspspRef,
-        psu_type: Option<String>,
+        psu_type: Option<PsuType>,
         redirect_url: impl Into<String>,
         requested_valid_until: Timestamp,
         psu_id_hash: Option<String>,

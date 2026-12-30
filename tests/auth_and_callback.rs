@@ -4,12 +4,12 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use mockserver::MockServer;
 use rs_enablebanking::{
     AspspRef, AuthCallbackOutcome, AuthTokenError, AuthorizationId, BearerToken, BoxFuture, Client,
-    CountryCode, Error, PENDING_AUTH_FORMAT, PendingAuth, TokenProvider, generate_csrf_state,
-    parse_auth_callback,
+    CountryCode, Error, PENDING_AUTH_FORMAT, PendingAuth, PsuType, StartAuthRequest, TokenProvider,
+    generate_csrf_state, parse_auth_callback,
 };
 
 struct StaticTokenProvider {
@@ -88,7 +88,7 @@ fn pending_auth_roundtrips_json_and_rejects_tampering() {
         &state,
         AuthorizationId::new("auth-dummy-1").unwrap(),
         AspspRef::new("Dummy Bank AG", CountryCode::new("DE").unwrap()).unwrap(),
-        Some("personal".into()),
+        Some(PsuType::Personal),
         "https://app.example.test/callback",
         valid_until,
         Some("psu-hash-canary".into()),
@@ -116,6 +116,87 @@ fn pending_auth_roundtrips_json_and_rejects_tampering() {
     let dbg = format!("{pending:?}");
     assert!(!dbg.contains(&state));
     assert!(!dbg.contains("psu-hash-canary"));
+}
+
+#[test]
+fn pending_auth_psu_type_wire_format_and_lossless_roundtrip() {
+    let created: Timestamp = "2026-12-27T10:00:00Z".parse().unwrap();
+    let valid_until: Timestamp = "2027-03-27T10:00:00Z".parse().unwrap();
+    let auth_id = AuthorizationId::new("auth-psu-wire-1").unwrap();
+    let aspsp = AspspRef::new("Dummy Bank AG", CountryCode::new("DE").unwrap()).unwrap();
+
+    for (psu_type, expected_wire) in [
+        (Some(PsuType::Personal), Some("personal")),
+        (Some(PsuType::Business), Some("business")),
+        (
+            Some(PsuType::Unknown("corporate_custom".into())),
+            Some("corporate_custom"),
+        ),
+        (None, None),
+    ] {
+        let pending = PendingAuth::new(
+            "state-psu-wire-0123456789abcdef0",
+            auth_id.clone(),
+            aspsp.clone(),
+            psu_type,
+            "https://app.example.test/callback",
+            valid_until,
+            None,
+            created,
+        )
+        .unwrap();
+        let json = pending.to_json().unwrap();
+        let val: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            val.get("psu_type"),
+            expected_wire.map(serde_json::Value::from).as_ref(),
+            "unexpected wire psu_type for {expected_wire:?}: {val}"
+        );
+        assert_eq!(PendingAuth::from_json(&json).unwrap(), pending);
+
+        // Explicit inbound `"psu_type": null` decodes cleanly to `None`.
+        if expected_wire.is_none() {
+            let mut with_null = val;
+            with_null
+                .as_object_mut()
+                .unwrap()
+                .insert("psu_type".into(), serde_json::Value::Null);
+            let decoded = PendingAuth::from_json(&with_null.to_string()).unwrap();
+            assert_eq!(decoded, pending);
+            assert_eq!(decoded.psu_type, None);
+        }
+    }
+}
+
+#[tokio::test]
+async fn start_authorization_propagates_psu_type_into_pending_auth() {
+    let server = MockServer::new();
+    let client = Client::builder(Arc::new(StaticTokenProvider::new("jwt-start-auth")))
+        .transport(Arc::new(server))
+        .build()
+        .unwrap();
+
+    let aspsp = AspspRef::new("Dummy Bank AG", CountryCode::new("DE").unwrap()).unwrap();
+    let valid_until: Timestamp =
+        "2026-12-27T10:00:00Z".parse::<Timestamp>().unwrap() + SignedDuration::from_hours(24);
+
+    for psu_type in [
+        Some(PsuType::Personal),
+        Some(PsuType::Unknown("corporate_custom".into())),
+        None,
+    ] {
+        let mut builder = StartAuthRequest::builder(
+            aspsp.clone(),
+            "https://app.example.test/callback",
+            valid_until,
+        );
+        if let Some(pt) = psu_type.clone() {
+            builder = builder.psu_type(pt);
+        }
+        let req = builder.build().unwrap();
+        let started = client.start_authorization(&req).await.unwrap();
+        assert_eq!(started.pending.psu_type, psu_type);
+    }
 }
 
 #[test]
