@@ -573,13 +573,12 @@ fn handle_get_session(state: &MockState, session_id: &str) -> HttpResponse {
     let accounts_data: Vec<Value> = session
         .accounts
         .iter()
-        .filter_map(|a| {
-            let uid = a.get("uid").and_then(Value::as_str)?;
-            Some(json!({
-                "uid": uid,
+        .map(|a| {
+            json!({
+                "uid": a.get("uid").cloned().unwrap_or(Value::Null),
                 "identification_hash": a.get("identification_hash").cloned().unwrap_or_else(|| json!("")),
                 "identification_hashes": a.get("identification_hashes").cloned().unwrap_or_else(|| json!([]))
-            }))
+            })
         })
         .collect();
 

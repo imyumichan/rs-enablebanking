@@ -271,6 +271,88 @@ fn resilient_wire_decoding_handles_all_official_schema_discrepancies() {
 }
 
 #[test]
+fn get_session_response_session_account_uid_nullability_and_serialization() {
+    let valid_uid_canon = "aaaa0001-0000-4000-8000-000000000001";
+    let session_json = json!({
+        "status": "AUTHORIZED",
+        "accounts": [valid_uid_canon],
+        "accounts_data": [
+            {
+                "uid": "AAAA0001-0000-4000-8000-000000000001",
+                "identification_hash": "hash-valid",
+                "identification_hashes": ["hash-valid-alt"]
+            },
+            {
+                "uid": null,
+                "identification_hash": "hash-null-uid",
+                "identification_hashes": []
+            },
+            {
+                "uid": "",
+                "identification_hash": "hash-empty-uid",
+                "identification_hashes": []
+            },
+            {
+                "uid": "  ",
+                "identification_hash": "hash-whitespace-uid",
+                "identification_hashes": []
+            },
+            {
+                "identification_hash": "hash-omitted-uid",
+                "identification_hashes": []
+            }
+        ],
+        "aspsp": { "name": "Dummy Bank", "country": "DE" },
+        "psu_type": "personal",
+        "access": {
+            "valid_until": "2027-03-27T00:00:00Z",
+            "balances": true,
+            "transactions": true
+        },
+        "created": "2026-12-27T00:00:00Z",
+        "authorized": "2026-12-27T00:01:00Z"
+    });
+
+    let session: GetSessionResponse = serde_json::from_value(session_json).unwrap();
+    assert_eq!(
+        session.accounts,
+        vec![AccountUid::new(valid_uid_canon).unwrap()]
+    );
+    assert_eq!(session.accounts_data.len(), 5);
+    assert_eq!(
+        session.accounts_data[0].uid,
+        Some(AccountUid::new(valid_uid_canon).unwrap())
+    );
+    for (idx, expected_hash) in [
+        (1usize, "hash-null-uid"),
+        (2, "hash-empty-uid"),
+        (3, "hash-whitespace-uid"),
+        (4, "hash-omitted-uid"),
+    ] {
+        assert!(
+            session.accounts_data[idx].uid.is_none(),
+            "accounts_data[{idx}] ({expected_hash}) should deserialize uid as None"
+        );
+        assert_eq!(
+            session.accounts_data[idx].identification_hash.as_str(),
+            expected_hash
+        );
+    }
+
+    // Re-serialization preserves `"uid"` for Some(...) and omits `"uid"` completely for None.
+    let reserialized: Value = serde_json::to_value(&session).unwrap();
+    let wire_entries = reserialized["accounts_data"].as_array().unwrap();
+    assert_eq!(wire_entries.len(), 5);
+    assert_eq!(wire_entries[0]["uid"], json!(valid_uid_canon));
+    for (idx, entry) in wire_entries.iter().enumerate().skip(1) {
+        assert!(
+            entry.get("uid").is_none(),
+            "accounts_data[{idx}] with uid=None must omit \"uid\" key on serialization, got {entry}"
+        );
+    }
+}
+
+#[test]
 fn outbound_start_auth_request_omits_all_null_fields() {
     let valid_until: Timestamp = "2027-03-27T00:00:00Z".parse().unwrap();
     let req = StartAuthRequest::builder(

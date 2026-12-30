@@ -569,7 +569,15 @@ impl AuthorizeSessionResponse {
 #[non_exhaustive]
 pub struct SessionAccount {
     /// Session-scoped account UUID.
-    pub uid: AccountUid,
+    ///
+    /// May be `None` when an account is closed or blocked at the ASPSP
+    /// (matching [`AccountResource::uid`]).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "opt_empty_str_as_none"
+    )]
+    pub uid: Option<AccountUid>,
     /// Primary cross-session identification hash.
     pub identification_hash: IdentificationHash,
     /// All cross-session identification hashes derived for this account.

@@ -149,8 +149,26 @@ async fn all_ten_ais_endpoints_and_validation_guards_work_end_to_end() {
     let inspected = client.session(&restored.session_id).await.unwrap();
     assert_eq!(inspected.status, SessionStatus::Authorized);
     assert_eq!(inspected.accounts.len(), 3);
-    assert_eq!(inspected.accounts_data.len(), 3);
+    assert_eq!(inspected.accounts_data.len(), 4);
     assert!(inspected.psu_id_hash.is_none());
+
+    let queryable_data: Vec<&AccountUid> = inspected
+        .accounts_data
+        .iter()
+        .filter_map(|acct| acct.uid.as_ref())
+        .collect();
+    assert_eq!(queryable_data.len(), 3);
+    for expected_uid in &inspected.accounts {
+        assert!(queryable_data.contains(&expected_uid));
+    }
+
+    let closed_entries: Vec<_> = inspected
+        .accounts_data
+        .iter()
+        .filter(|acct| acct.uid.is_none())
+        .collect();
+    assert_eq!(closed_entries.len(), 1);
+    assert!(!closed_entries[0].identification_hash.as_str().is_empty());
 
     // PSU headers: background vs online all-or-nothing
     let bg_psu = PsuHeaders::background();
