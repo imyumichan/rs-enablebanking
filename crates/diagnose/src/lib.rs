@@ -66,22 +66,7 @@ impl Default for GlobalConfig {
     }
 }
 
-/// Entry point accepting CLI arguments (excluding `argv[0]`) and writing stdout/stderr.
-///
-/// Built strictly on `rs-enablebanking`'s public API. Supports human-readable output and
-/// versioned machine-readable JSON (`--json`, format `"enablebanking-diagnose/1"`) so
-/// external tools (including Python scripts) can invoke it via subprocess without
-/// embedding private keys or duplicating PSD2 quirk logic.
-pub async fn run_cli<W1: Write, W2: Write>(
-    args: &[String],
-    stdout: &mut W1,
-    stderr: &mut W2,
-) -> Result<(), String> {
-    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help" | "help") {
-        writeln!(stdout, "{}", usage_text()).map_err(|e| e.to_string())?;
-        return Ok(());
-    }
-
+fn parse_global_args(args: &[String]) -> Result<(GlobalConfig, String, Vec<String>), String> {
     let mut cfg = GlobalConfig::default();
     let mut subcommand: Option<String> = None;
     let mut sub_args: Vec<String> = Vec::new();
@@ -129,6 +114,83 @@ pub async fn run_cli<W1: Write, W2: Write>(
     let Some(cmd) = subcommand else {
         return Err(format!("missing subcommand\n\n{}", usage_text()));
     };
+
+    Ok((cfg, cmd, sub_args))
+}
+
+/// Parse and validate CLI arguments (global flags, subcommand name, and subcommand options)
+/// without loading private keys, reading session files, or performing network I/O.
+///
+/// Returns `Ok(true)` for help invocations (`[]`, `-h`, `--help`, `help`) and `Ok(false)`
+/// when a subcommand invocation is syntactically valid.
+///
+/// # Errors
+/// Returns a descriptive error string if any global flag, subcommand name, or subcommand
+/// option is unknown, missing a required argument, or has an invalid value.
+pub fn validate_cli_args(args: &[String]) -> Result<bool, String> {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help" | "help") {
+        return Ok(true);
+    }
+
+    let (cfg, cmd, sub_args) = parse_global_args(args)?;
+    let _ = build_psu_headers(&cfg)?;
+
+    match cmd.as_str() {
+        "app" => {
+            if let Some(extra) = sub_args.first() {
+                return Err(format!("unknown option for app: '{extra}'"));
+            }
+        }
+        "aspsps" => {
+            let _ = parse_aspsps_args(&sub_args)?;
+        }
+        "auth-start" => {
+            let _ = parse_auth_start_args(&sub_args)?;
+        }
+        "auth-complete" => {
+            let _ = parse_auth_complete_args(&sub_args)?;
+        }
+        "session" => {
+            let _ = parse_single_session_arg(&sub_args, "session")?;
+        }
+        "accounts" => {
+            let _ = parse_accounts_args(&sub_args)?;
+        }
+        "balances" => {
+            let _ = parse_session_and_optional_uid_args(&sub_args, "balances")?;
+        }
+        "transactions" => {
+            let _ = parse_transactions_args(&sub_args)?;
+        }
+        "fetch-all" => {
+            let _ = parse_fetch_all_args(&sub_args)?;
+        }
+        "revoke" => {
+            let _ = parse_single_session_arg(&sub_args, "revoke")?;
+        }
+        other => return Err(format!("unknown subcommand '{other}'\n\n{}", usage_text())),
+    }
+
+    Ok(false)
+}
+
+/// Entry point accepting CLI arguments (excluding `argv[0]`) and writing stdout/stderr.
+///
+/// Built strictly on `rs-enablebanking`'s public API. Supports human-readable output and
+/// versioned machine-readable JSON (`--json`, format `"enablebanking-diagnose/1"`) so
+/// external tools (including Python scripts) can invoke it via subprocess without
+/// embedding private keys or duplicating PSD2 quirk logic.
+pub async fn run_cli<W1: Write, W2: Write>(
+    args: &[String],
+    stdout: &mut W1,
+    stderr: &mut W2,
+) -> Result<(), String> {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help" | "help") {
+        writeln!(stdout, "{}", usage_text()).map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+
+    let (cfg, cmd, sub_args) = parse_global_args(args)?;
 
     let client = build_client(&cfg)?;
     let psu = build_psu_headers(&cfg)?;
@@ -218,12 +280,12 @@ async fn cmd_app<W: Write>(client: &Client, json_out: bool, stdout: &mut W) -> R
     }
 }
 
-async fn cmd_aspsps<W: Write>(
-    client: &Client,
-    args: &[String],
-    json_out: bool,
-    stdout: &mut W,
-) -> Result<(), String> {
+struct AspspsArgs {
+    filter: AspspsFilter,
+    search: Option<String>,
+}
+
+fn parse_aspsps_args(args: &[String]) -> Result<AspspsArgs, String> {
     let mut filter = AspspsFilter::new();
     let mut search: Option<String> = None;
 
@@ -255,12 +317,23 @@ async fn cmd_aspsps<W: Write>(
         idx += 1;
     }
 
+    Ok(AspspsArgs { filter, search })
+}
+
+async fn cmd_aspsps<W: Write>(
+    client: &Client,
+    args: &[String],
+    json_out: bool,
+    stdout: &mut W,
+) -> Result<(), String> {
+    let parsed = parse_aspsps_args(args)?;
+
     let mut list = client
-        .aspsps(&filter)
+        .aspsps(&parsed.filter)
         .await
         .map_err(|e| format!("GET /aspsps failed: {e}"))?;
 
-    if let Some(needle) = &search {
+    if let Some(needle) = &parsed.search {
         list.retain(|a| {
             a.name.to_ascii_lowercase().contains(needle)
                 || a.bic
@@ -300,13 +373,16 @@ async fn cmd_aspsps<W: Write>(
     }
 }
 
-async fn cmd_auth_start<W1: Write, W2: Write>(
-    client: &Client,
-    args: &[String],
-    cfg: &GlobalConfig,
-    stdout: &mut W1,
-    stderr: &mut W2,
-) -> Result<(), String> {
+struct AuthStartArgs {
+    bank_name: String,
+    country: CountryCode,
+    redirect_url: String,
+    psu_type: PsuType,
+    pending_out: Option<PathBuf>,
+    safety_hours: i64,
+}
+
+fn parse_auth_start_args(args: &[String]) -> Result<AuthStartArgs, String> {
     let mut bank_name: Option<String> = None;
     let mut country: Option<CountryCode> = None;
     let mut redirect_url: Option<String> = None;
@@ -355,9 +431,31 @@ async fn cmd_auth_start<W1: Write, W2: Write>(
         idx += 1;
     }
 
-    let bank_name = bank_name.ok_or("missing required --bank <name>")?;
-    let country = country.ok_or("missing required --country <CC>")?;
-    let redirect_url = redirect_url.ok_or("missing required --redirect-url <url>")?;
+    Ok(AuthStartArgs {
+        bank_name: bank_name.ok_or("missing required --bank <name>")?,
+        country: country.ok_or("missing required --country <CC>")?,
+        redirect_url: redirect_url.ok_or("missing required --redirect-url <url>")?,
+        psu_type,
+        pending_out,
+        safety_hours,
+    })
+}
+
+async fn cmd_auth_start<W1: Write, W2: Write>(
+    client: &Client,
+    args: &[String],
+    cfg: &GlobalConfig,
+    stdout: &mut W1,
+    stderr: &mut W2,
+) -> Result<(), String> {
+    let AuthStartArgs {
+        bank_name,
+        country,
+        redirect_url,
+        psu_type,
+        pending_out,
+        safety_hours,
+    } = parse_auth_start_args(args)?;
 
     let catalog = client
         .aspsps(
@@ -435,13 +533,13 @@ async fn cmd_auth_start<W1: Write, W2: Write>(
     }
 }
 
-async fn cmd_auth_complete<W1: Write, W2: Write>(
-    client: &Client,
-    args: &[String],
-    json_out: bool,
-    stdout: &mut W1,
-    stderr: &mut W2,
-) -> Result<(), String> {
+struct AuthCompleteArgs {
+    pending_path: PathBuf,
+    callback_input: String,
+    session_out: Option<PathBuf>,
+}
+
+fn parse_auth_complete_args(args: &[String]) -> Result<AuthCompleteArgs, String> {
     let mut pending_path: Option<PathBuf> = None;
     let mut callback_input: Option<String> = None;
     let mut session_out: Option<PathBuf> = None;
@@ -466,8 +564,25 @@ async fn cmd_auth_complete<W1: Write, W2: Write>(
         idx += 1;
     }
 
-    let pending_path = pending_path.ok_or("missing required --pending <path>")?;
-    let callback_input = callback_input.ok_or("missing required --callback <url-or-query>")?;
+    Ok(AuthCompleteArgs {
+        pending_path: pending_path.ok_or("missing required --pending <path>")?,
+        callback_input: callback_input.ok_or("missing required --callback <url-or-query>")?,
+        session_out,
+    })
+}
+
+async fn cmd_auth_complete<W1: Write, W2: Write>(
+    client: &Client,
+    args: &[String],
+    json_out: bool,
+    stdout: &mut W1,
+    stderr: &mut W2,
+) -> Result<(), String> {
+    let AuthCompleteArgs {
+        pending_path,
+        callback_input,
+        session_out,
+    } = parse_auth_complete_args(args)?;
 
     let pending_raw = fs::read_to_string(&pending_path)
         .map_err(|e| format!("failed to read PendingAuth file: {e}"))?;
@@ -585,13 +700,12 @@ async fn cmd_session<W: Write>(
     }
 }
 
-async fn cmd_accounts<W: Write>(
-    client: &Client,
-    args: &[String],
-    psu: &PsuHeaders,
-    json_out: bool,
-    stdout: &mut W,
-) -> Result<(), String> {
+struct AccountsArgs {
+    session_path: PathBuf,
+    refresh: bool,
+}
+
+fn parse_accounts_args(args: &[String]) -> Result<AccountsArgs, String> {
     let mut session_path: Option<PathBuf> = None;
     let mut refresh = false;
 
@@ -608,7 +722,25 @@ async fn cmd_accounts<W: Write>(
         idx += 1;
     }
 
-    let record = load_session_record(&session_path.ok_or("missing required --session <path>")?)?;
+    Ok(AccountsArgs {
+        session_path: session_path.ok_or("missing required --session <path>")?,
+        refresh,
+    })
+}
+
+async fn cmd_accounts<W: Write>(
+    client: &Client,
+    args: &[String],
+    psu: &PsuHeaders,
+    json_out: bool,
+    stdout: &mut W,
+) -> Result<(), String> {
+    let AccountsArgs {
+        session_path,
+        refresh,
+    } = parse_accounts_args(args)?;
+
+    let record = load_session_record(&session_path)?;
     let mut accounts = Vec::new();
     if refresh {
         for (uid, _) in record.queryable_accounts() {
@@ -700,13 +832,14 @@ async fn cmd_balances<W: Write>(
     }
 }
 
-async fn cmd_transactions<W: Write>(
-    client: &Client,
-    args: &[String],
-    psu: &PsuHeaders,
-    json_out: bool,
-    stdout: &mut W,
-) -> Result<(), String> {
+struct TransactionsArgs {
+    session_path: PathBuf,
+    uid_filter: Option<AccountUid>,
+    query: TransactionsQuery,
+    options: PaginationOptions,
+}
+
+fn parse_transactions_args(args: &[String]) -> Result<TransactionsArgs, String> {
     let mut session_path: Option<PathBuf> = None;
     let mut uid_filter: Option<AccountUid> = None;
     let mut from_date: Option<Date> = None;
@@ -766,7 +899,7 @@ async fn cmd_transactions<W: Write>(
         idx += 1;
     }
 
-    let record = load_session_record(&session_path.ok_or("missing required --session <path>")?)?;
+    let session_path = session_path.ok_or("missing required --session <path>")?;
     let date_range = match (from_date, to_date) {
         (None, None) => DateRange::All,
         (Some(f), None) => DateRange::From(f),
@@ -789,6 +922,30 @@ async fn cmd_transactions<W: Write>(
     }
     let options = PaginationOptions::with_max_pages(max_pages)
         .map_err(|e| format!("invalid --max-pages: {e}"))?;
+
+    Ok(TransactionsArgs {
+        session_path,
+        uid_filter,
+        query,
+        options,
+    })
+}
+
+async fn cmd_transactions<W: Write>(
+    client: &Client,
+    args: &[String],
+    psu: &PsuHeaders,
+    json_out: bool,
+    stdout: &mut W,
+) -> Result<(), String> {
+    let TransactionsArgs {
+        session_path,
+        uid_filter,
+        query,
+        options,
+    } = parse_transactions_args(args)?;
+
+    let record = load_session_record(&session_path)?;
 
     let uids = resolve_target_uids(&record, uid_filter);
     let mut results = Vec::new();
@@ -825,14 +982,13 @@ async fn cmd_transactions<W: Write>(
     }
 }
 
-async fn cmd_fetch_all<W1: Write, W2: Write>(
-    client: &Client,
-    args: &[String],
-    psu: &PsuHeaders,
-    json_out: bool,
-    stdout: &mut W1,
-    stderr: &mut W2,
-) -> Result<(), String> {
+struct FetchAllArgs {
+    session_path: PathBuf,
+    query: TransactionsQuery,
+    options: PaginationOptions,
+}
+
+fn parse_fetch_all_args(args: &[String]) -> Result<FetchAllArgs, String> {
     let mut session_path: Option<PathBuf> = None;
     let mut from_date: Option<Date> = None;
     let mut to_date: Option<Date> = None;
@@ -878,7 +1034,7 @@ async fn cmd_fetch_all<W1: Write, W2: Write>(
         idx += 1;
     }
 
-    let record = load_session_record(&session_path.ok_or("missing required --session <path>")?)?;
+    let session_path = session_path.ok_or("missing required --session <path>")?;
     let date_range = match (from_date, to_date) {
         (None, None) => DateRange::All,
         (Some(f), None) => DateRange::From(f),
@@ -895,6 +1051,29 @@ async fn cmd_fetch_all<W1: Write, W2: Write>(
     }
     let options = PaginationOptions::with_max_pages(max_pages)
         .map_err(|e| format!("invalid --max-pages: {e}"))?;
+
+    Ok(FetchAllArgs {
+        session_path,
+        query,
+        options,
+    })
+}
+
+async fn cmd_fetch_all<W1: Write, W2: Write>(
+    client: &Client,
+    args: &[String],
+    psu: &PsuHeaders,
+    json_out: bool,
+    stdout: &mut W1,
+    stderr: &mut W2,
+) -> Result<(), String> {
+    let FetchAllArgs {
+        session_path,
+        query,
+        options,
+    } = parse_fetch_all_args(args)?;
+
+    let record = load_session_record(&session_path)?;
 
     // Per-account fault isolation so one closed/erroring account never aborts a multi-account sync.
     let mut account_bundles = Vec::new();
@@ -1100,10 +1279,10 @@ fn parse_single_session_arg(args: &[String], cmd: &str) -> Result<PathBuf, Strin
     session_path.ok_or_else(|| format!("missing required --session <path> for {cmd}"))
 }
 
-fn parse_session_and_optional_uid(
+fn parse_session_and_optional_uid_args(
     args: &[String],
     cmd: &str,
-) -> Result<(SessionRecord, Vec<AccountUid>), String> {
+) -> Result<(PathBuf, Option<AccountUid>), String> {
     let mut session_path: Option<PathBuf> = None;
     let mut uid_filter: Option<AccountUid> = None;
 
@@ -1126,7 +1305,18 @@ fn parse_session_and_optional_uid(
         idx += 1;
     }
 
-    let record = load_session_record(&session_path.ok_or("missing required --session <path>")?)?;
+    Ok((
+        session_path.ok_or("missing required --session <path>")?,
+        uid_filter,
+    ))
+}
+
+fn parse_session_and_optional_uid(
+    args: &[String],
+    cmd: &str,
+) -> Result<(SessionRecord, Vec<AccountUid>), String> {
+    let (session_path, uid_filter) = parse_session_and_optional_uid_args(args, cmd)?;
+    let record = load_session_record(&session_path)?;
     let uids = resolve_target_uids(&record, uid_filter);
     Ok((record, uids))
 }
