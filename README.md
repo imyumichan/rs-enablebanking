@@ -100,19 +100,20 @@ for (uid, _acct) in record.queryable_accounts() {
 ## Documentation & Workspace Tools
 
 - **[Getting Started Guide](docs/getting-started.md):** Complete walkthrough for self-hosted (`local-jwt`), custom KMS/broker `TokenProvider`, and live-bank / sandbox verification.
-- **[Architecture](docs/architecture.md):** 5-layer sans-I/O design, read-only route allowlist, type safety boundaries, and workspace layout.
+- **[Architecture](docs/architecture.md):** Generated workspace codemap, 5-layer sans-I/O design, boundaries and invariants, and read-only route allowlist.
 - **[Consent Lifecycle & Key Custody](docs/consent-and-key-custody.md):** Custody models, multi-application isolation, DST-proof validity, cross-process `PendingAuth`/`SessionRecord`, account reconciliation, and idempotent revocation.
 - **[Troubleshooting & ASPSP Quirks](docs/troubleshooting.md):** Strict `ErrorCode`-first classification table, European bank quirk remedies, PSU header all-or-nothing rules, and zero-PII `describe_payload_shape`.
 - **[API Reference (docs.rs)](https://docs.rs/rs-enablebanking):** Full rustdoc documentation with feature-flag annotations.
-- **[Contributing Guide](CONTRIBUTING.md):** Engineering/security rules, `.githooks/pre-commit` setup, and full local CI commands.
+- **[Security Policy](SECURITY.md):** Vulnerability disclosure process, supported versions, and threat-model scope.
+- **[Contributing Guide](CONTRIBUTING.md):** Local setup, `.githooks/pre-commit` hook, contributor workflow, and `cargo xtask ci`.
 - **Unpublished Workspace Tools (GitHub repository only, excluded from `.crate` tarballs):**
   - [`crates/diagnose`](crates/diagnose/README.md) (`enablebanking-diagnose` CLI) & `scripts/enablebanking_cli_bridge.py` (Python `--json` subprocess bridge).
   - [`crates/mockserver`](crates/mockserver/README.md) (in-process `Transport` + loopback HTTP/1.1 synthetic Enable Banking test server).
-  - [`crates/xtask`](crates/xtask/README.md) (documentation generation, doc-impact enforcement, and Conventional Commit validation).
+  - [`crates/xtask`](crates/xtask/README.md) (doc generation, doc-impact enforcement, Conventional Commit validation, and `cargo xtask ci`).
 
 ## Live-Bank Verification CLI (`enablebanking-diagnose`)
 
-An unpublished developer CLI (`crates/diagnose`) is included in the workspace to verify live banks or Enable Banking's Sandbox Mock ASPSP:
+An unpublished CLI (`crates/diagnose`) is included in the GitHub repository to verify live banks or Enable Banking's Sandbox Mock ASPSP:
 
 ```bash
 export ENABLEBANKING_APP_ID="<your-app-uuid>"

@@ -1,7 +1,7 @@
 //! Internal workspace maintenance and documentation automation CLI for `rs-enablebanking`.
 //!
 //! Run from the workspace root via the `.cargo/config.toml` alias:
-//! `cargo xtask update-docs` / `cargo xtask check-docs`
+//! `cargo xtask update-docs` / `cargo xtask check-docs` / `cargo xtask ci`
 
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used)]
@@ -11,6 +11,7 @@ use std::process::ExitCode;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Task {
+    Ci,
     UpdateDocs,
     CheckDocs,
     CheckDocImpact { base: String, allow_skip: bool },
@@ -23,6 +24,7 @@ fn usage() -> &'static str {
         "Usage: cargo xtask <TASK> [OPTIONS]\n",
         "\n",
         "Tasks:\n",
+        "  ci                                  Run the full local CI and documentation verification suite\n",
         "  update-docs                         Refresh all generated documentation sections from code\n",
         "  check-docs                          Fail if any generated documentation section is out of date\n",
         "  check-doc-impact --base <ref>       Check whether public API / CLI / feature diffs updated mapped docs\n",
@@ -45,6 +47,12 @@ where
     };
 
     match cmd.as_ref() {
+        "ci" => {
+            if let Some(extra) = iter.next() {
+                return Err(format!("unexpected extra argument '{}'", extra.as_ref()));
+            }
+            Ok(Task::Ci)
+        }
         "update-docs" => {
             if let Some(extra) = iter.next() {
                 return Err(format!("unexpected extra argument '{}'", extra.as_ref()));
@@ -110,6 +118,13 @@ fn main() -> ExitCode {
             println!("{}", usage());
             ExitCode::SUCCESS
         }
+        Task::Ci => match xtask::workspace_root().and_then(|root| xtask::run_ci(&root)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::FAILURE
+            }
+        },
         Task::UpdateDocs => {
             match xtask::workspace_root().and_then(|root| xtask::run_update_docs(&root)) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -160,6 +175,7 @@ mod tests {
 
     #[test]
     fn parse_task_handles_valid_and_invalid_inputs() {
+        assert_eq!(parse_task(["ci"]), Ok(Task::Ci));
         assert_eq!(parse_task(["update-docs"]), Ok(Task::UpdateDocs));
         assert_eq!(parse_task(["check-docs"]), Ok(Task::CheckDocs));
         assert_eq!(
@@ -188,6 +204,7 @@ mod tests {
         assert!(parse_task(std::iter::empty::<&str>()).is_err());
         assert!(parse_task(["help"]).is_err());
         assert!(parse_task(["bogus"]).is_err());
+        assert!(parse_task(["ci", "extra"]).is_err());
         assert!(parse_task(["update-docs", "extra"]).is_err());
         assert!(parse_task(["check-doc-impact"]).is_err());
         assert!(parse_task(["check-doc-impact", "--base"]).is_err());

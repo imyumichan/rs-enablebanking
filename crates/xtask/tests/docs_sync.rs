@@ -15,6 +15,7 @@ fn collect_markdown_files(root: &Path) -> Vec<PathBuf> {
         root.join("README.md"),
         root.join("CONTRIBUTING.md"),
         root.join("AGENTS.md"),
+        root.join("SECURITY.md"),
         root.join("CHANGELOG.md"),
     ];
 

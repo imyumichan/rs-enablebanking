@@ -24,6 +24,54 @@ flowchart TB
     L2 --> L1
 ```
 
+## Workspace Layout
+
+*(Generated from `Cargo.toml` and `//!` module docs via `cargo xtask update-docs`.)*
+
+<!-- BEGIN GENERATED WORKSPACE LAYOUT -->
+### Library Modules (`src/`)
+
+| Module | Summary (from `//!` module docs) |
+| --- | --- |
+| `src/auth.rs` | Pluggable async `TokenProvider` key custody and optional pure-Rust RS256 local signer. |
+| `src/callback.rs` | Cross-process `PendingAuth` persistence, CSPRNG CSRF state generation, and constant-time OAuth 2.0 redirect callback verification. |
+| `src/client.rs` | Read-only Enable Banking AIS `Client`, `ClientBuilder`, and defense-in-depth route allowlist covering all 10 AIS and discovery endpoints. |
+| `src/clock.rs` | Injectable wall-clock abstraction for deterministic JWT, expiry, and `Retry-After` logic. |
+| `src/error.rs` | Semantic error taxonomy, all 43 Enable Banking `ErrorCode`s, strict `ErrorCode`-first classification, and defensive HTTP `Retry-After` parsing. |
+| `src/helpers.rs` | Pure, lossless helpers guarding against recurring real-world European ASPSP quirks. |
+| `src/models/` | Enable Banking AIS wire models and common ISO 20022 structures. |
+| `src/pagination.rs` | Transaction query construction and bounded, cycle-safe, partial-result-preserving pagination types (`GET /accounts/{uid}/transactions`). |
+| `src/psu.rs` | PSD2 Payment Services User (`Psu-*`) header container and all-or-nothing validator. |
+| `src/secret.rs` | Zeroized, redacted secret wrappers for Enable Banking tokens, authorization codes, and session identifiers. |
+| `src/session.rs` | Session persistence (`SessionRecord`), DST-proof consent validity computation, idempotent revocation outcomes, and cross-session account reconciliation. |
+| `src/transport.rs` | Sans-I/O async `Transport` abstraction and optional hardened `HttpTransport`. |
+| `src/types.rs` | Compile-time distinct identity newtypes and validated financial domain primitives. |
+| `src/wire.rs` | Resilient wire-format serde helpers, forward-compatible enum macro, and zero-PII structural JSON shape renderer. |
+
+### Companion Workspace Crates & Directories
+
+| Path | Purpose |
+| --- | --- |
+| [`crates/mockserver/`](../crates/mockserver/README.md) | Stateful offline synthetic Enable Banking API server (in-process Transport and loopback HTTP/1.1) (`publish = false`) |
+| [`crates/diagnose/`](../crates/diagnose/README.md) | Read-only Enable Banking live-bank and sandbox diagnostic CLI built on rs-enablebanking (`publish = false`) |
+| [`crates/xtask/`](../crates/xtask/README.md) | Internal workspace maintenance and documentation automation tasks for rs-enablebanking (`publish = false`) |
+| `examples/` | Compile-checked library examples (`sandbox_smoke`, `custom_token_provider`) |
+| `scripts/` | Unpublished helper scripts (`enablebanking_cli_bridge.py`) |
+| `tests/` | Offline integration, quirk, security/canary, transport, and proptest suites |
+| `docs/` | Developer guides (included in published crate for doctests) |
+<!-- END GENERATED WORKSPACE LAYOUT -->
+
+## Architectural Invariants & Boundaries
+
+Every layer enforces strict negative invariants — things the library must **never** do:
+
+- **No hidden I/O or timing:** Zero sockets, TLS, sleeps, browser launches, callback listeners, or filesystem I/O outside `HttpTransport` (`http`) and `LocalRsaTokenProvider::from_pem_file` (`local-jwt`).
+- **No process-global state:** Zero static mutable state or singletons; `Client` is cheaply `Clone`-able (`Arc`) so isolated applications can share one `Transport`.
+- **No write routes in default builds:** Zero `/payments` types, endpoints, or generic raw HTTP write escape hatches; every outbound request passes `ALLOWED_AIS_ROUTES`.
+- **No text-matching error classification:** Zero substring matching on bank `detail` or `message` text — classify strictly by `ErrorCode` first and HTTP status second.
+- **No outbound JSON `null`s:** Omit `None` and empty optional fields on outbound requests while tolerating inbound `null`s via `src/wire.rs`.
+- **No `unsafe`, panics, floats, or secret/PII leaks:** Enforce `#![forbid(unsafe_code)]`, `#![deny(clippy::unwrap_used, clippy::expect_used)]`, exact `rust_decimal::Decimal` money (never `f32`/`f64`), zeroized non-serializable `BearerToken`/`AuthCode`, and redacted PII in `fmt::Debug` and `tracing`.
+
 ## Layer-by-Layer Responsibilities
 
 ### Crate Root (`src/lib.rs`)

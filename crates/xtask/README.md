@@ -10,6 +10,9 @@ Run from the `rs-enablebanking/` workspace root (configured via `.cargo/config.t
 # Show available tasks and options:
 cargo xtask --help   # or -h
 
+# Run the full local CI and documentation verification suite:
+cargo xtask ci
+
 # Refresh all generated documentation sections from code:
 cargo xtask update-docs
 
@@ -37,8 +40,7 @@ cargo xtask check-commit-subject "feat(client): add helper"
 | --- | --- | --- |
 | `crates/diagnose/README.md` | CLI Command Reference (`--help`) | `enablebanking_diagnose::usage_text()` |
 | `docs/troubleshooting.md` | Error Classification Reference table | `ErrorCode::ALL_KNOWN_WIRE_VALUES` + `classify_api_error` |
-| `docs/architecture.md` | Allowed read-only AIS routes & PSD2 `Psu-*` headers | `client::ALLOWED_AIS_ROUTES`, `psu::ALL_PSU_HEADERS` |
+| `docs/architecture.md` | Workspace layout, allowed read-only AIS routes & PSD2 `Psu-*` headers | `Cargo.toml`, `src/lib.rs` `//!` module docs, `client::ALLOWED_AIS_ROUTES`, `psu::ALL_PSU_HEADERS` |
 | `README.md` | MSRV & Cargo feature flags table | `Cargo.toml` (`[package]`, `[features]`) |
-| `CONTRIBUTING.md` | Workspace layout | `Cargo.toml`, `src/lib.rs` `//!` module docs |
 
 The workspace documentation tests (`cargo test --workspace --all-features --tests doc_check_`) verify that all generated sections, links, and documentation invariants stay synchronized with the code.

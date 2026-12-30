@@ -51,9 +51,9 @@ pub const FEATURES_START_MARKER: &str = "<!-- BEGIN GENERATED FEATURES -->";
 /// Closing marker for the generated Cargo features & MSRV block in `README.md`.
 pub const FEATURES_END_MARKER: &str = "<!-- END GENERATED FEATURES -->";
 
-/// Opening marker for the generated workspace layout in `CONTRIBUTING.md`.
+/// Opening marker for the generated workspace layout in `docs/architecture.md`.
 pub const WORKSPACE_LAYOUT_START_MARKER: &str = "<!-- BEGIN GENERATED WORKSPACE LAYOUT -->";
-/// Closing marker for the generated workspace layout in `CONTRIBUTING.md`.
+/// Closing marker for the generated workspace layout in `docs/architecture.md`.
 pub const WORKSPACE_LAYOUT_END_MARKER: &str = "<!-- END GENERATED WORKSPACE LAYOUT -->";
 
 static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -659,7 +659,7 @@ pub fn render_workspace_layout(root: &Path) -> Result<String, Box<dyn StdError>>
         if root.join(&readme).is_file() {
             let _ = writeln!(
                 out,
-                "| [`{member}/`]({readme}) | {desc} (`publish = false`) |"
+                "| [`{member}/`](../{readme}) | {desc} (`publish = false`) |"
             );
         } else {
             let _ = writeln!(out, "| `{member}/` | {desc} (`publish = false`) |");
@@ -706,12 +706,24 @@ pub fn render_updated_troubleshooting_doc(original: &str) -> Result<String, Box<
     Ok(restore_line_endings(original, updated))
 }
 
-/// Render updated `docs/architecture.md` with its generated routes and PSU headers tables.
-pub fn render_updated_architecture_doc(original: &str) -> Result<String, Box<dyn StdError>> {
+/// Render updated `docs/architecture.md` with its generated workspace layout, routes,
+/// and PSU headers tables.
+pub fn render_updated_architecture_doc(
+    root: &Path,
+    original: &str,
+) -> Result<String, Box<dyn StdError>> {
     let normalized = original.replace("\r\n", "\n");
+    let layout = render_workspace_layout(root)?;
+    let with_layout = replace_marked_block(
+        &normalized,
+        WORKSPACE_LAYOUT_START_MARKER,
+        WORKSPACE_LAYOUT_END_MARKER,
+        "docs/architecture.md workspace layout",
+        &layout,
+    )?;
     let routes = render_routes_table()?;
     let with_routes = replace_marked_block(
-        &normalized,
+        &with_layout,
         ROUTES_START_MARKER,
         ROUTES_END_MARKER,
         "docs/architecture.md routes",
@@ -738,23 +750,6 @@ pub fn render_updated_readme(root: &Path, original: &str) -> Result<String, Box<
         FEATURES_END_MARKER,
         "README.md features",
         &features,
-    )?;
-    Ok(restore_line_endings(original, updated))
-}
-
-/// Render updated `CONTRIBUTING.md` with its generated workspace layout table.
-pub fn render_updated_contributing_doc(
-    root: &Path,
-    original: &str,
-) -> Result<String, Box<dyn StdError>> {
-    let normalized = original.replace("\r\n", "\n");
-    let layout = render_workspace_layout(root)?;
-    let updated = replace_marked_block(
-        &normalized,
-        WORKSPACE_LAYOUT_START_MARKER,
-        WORKSPACE_LAYOUT_END_MARKER,
-        "CONTRIBUTING.md workspace layout",
-        &layout,
     )?;
     Ok(restore_line_endings(original, updated))
 }
@@ -827,7 +822,6 @@ pub fn compute_doc_updates(root: &Path) -> Result<Vec<PendingDocUpdate>, Box<dyn
     let troubleshooting = root.join("docs/troubleshooting.md");
     let architecture = root.join("docs/architecture.md");
     let readme = root.join("README.md");
-    let contributing = root.join("CONTRIBUTING.md");
     let help = enablebanking_diagnose::usage_text();
 
     Ok(vec![
@@ -845,20 +839,15 @@ pub fn compute_doc_updates(root: &Path) -> Result<Vec<PendingDocUpdate>, Box<dyn
         },
         PendingDocUpdate {
             rel_path: "docs/architecture.md",
-            updated: prepare_file_update(&architecture, render_updated_architecture_doc)?,
+            updated: prepare_file_update(&architecture, |orig| {
+                render_updated_architecture_doc(root, orig)
+            })?,
             path: architecture,
         },
         PendingDocUpdate {
             rel_path: "README.md",
             updated: prepare_file_update(&readme, |orig| render_updated_readme(root, orig))?,
             path: readme,
-        },
-        PendingDocUpdate {
-            rel_path: "CONTRIBUTING.md",
-            updated: prepare_file_update(&contributing, |orig| {
-                render_updated_contributing_doc(root, orig)
-            })?,
-            path: contributing,
         },
     ])
 }
@@ -1163,6 +1152,358 @@ pub fn validate_conventional_commit_subject(subject: &str) -> Result<(), String>
     Ok(())
 }
 
+/// Execution strategy for a single step in `cargo xtask ci`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CiStepKind {
+    /// Run a `cargo` subcommand with inherited stdio and optional environment variables.
+    Cargo {
+        /// Arguments passed to `cargo`.
+        args: &'static [&'static str],
+        /// Additional environment variables set for the child command.
+        env: &'static [(&'static str, &'static str)],
+    },
+    /// Inspect `cargo tree` output for the `local-jwt` build graph and reject `cc`/`cmake`/`nasm`.
+    PureRustLocalJwtBuildDepCheck {
+        /// Arguments passed to `cargo` to produce the build-dependency tree.
+        args: &'static [&'static str],
+    },
+    /// Run [`run_check_docs`] in-process.
+    CheckDocs,
+}
+
+/// One step in the full local CI and documentation verification runner (`cargo xtask ci`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CiStep {
+    /// Human-readable label displayed in `==> [<n>/<total>] <label>`.
+    pub label: &'static str,
+    /// Action performed by this step.
+    pub kind: CiStepKind,
+}
+
+const FORBIDDEN_BUILD_DEP_TOKENS: &[&str] = &["cc", "cmake", "nasm"];
+
+/// Return any standalone forbidden C/asm build-dependency crate tokens (`cc`, `cmake`, `nasm`)
+/// found in `cargo tree` output.
+#[must_use]
+pub fn find_forbidden_build_deps(tree_output: &str) -> Vec<String> {
+    let mut found = BTreeSet::new();
+    for line in tree_output.lines() {
+        let without_path = line.split(" (").next().unwrap_or(line);
+        for token in without_path.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+            if FORBIDDEN_BUILD_DEP_TOKENS.contains(&token) {
+                found.insert(token.to_owned());
+            }
+        }
+    }
+    found.into_iter().collect()
+}
+
+/// Return the ordered list of local CI and documentation verification steps executed by [`run_ci`].
+#[must_use]
+pub fn ci_steps() -> Vec<CiStep> {
+    vec![
+        CiStep {
+            label: "cargo fmt --all -- --check",
+            kind: CiStepKind::Cargo {
+                args: &["fmt", "--all", "--", "--check"],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "cargo clippy -p rs-enablebanking --no-default-features -- -D warnings",
+            kind: CiStepKind::Cargo {
+                args: &[
+                    "clippy",
+                    "-p",
+                    "rs-enablebanking",
+                    "--no-default-features",
+                    "--",
+                    "-D",
+                    "warnings",
+                ],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "cargo clippy -p rs-enablebanking -- -D warnings",
+            kind: CiStepKind::Cargo {
+                args: &["clippy", "-p", "rs-enablebanking", "--", "-D", "warnings"],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "cargo clippy -p rs-enablebanking --no-default-features --features local-jwt -- -D warnings",
+            kind: CiStepKind::Cargo {
+                args: &[
+                    "clippy",
+                    "-p",
+                    "rs-enablebanking",
+                    "--no-default-features",
+                    "--features",
+                    "local-jwt",
+                    "--",
+                    "-D",
+                    "warnings",
+                ],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "cargo clippy --workspace --all-targets --all-features -- -D warnings",
+            kind: CiStepKind::Cargo {
+                args: &[
+                    "clippy",
+                    "--workspace",
+                    "--all-targets",
+                    "--all-features",
+                    "--",
+                    "-D",
+                    "warnings",
+                ],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "cargo deny --all-features check",
+            kind: CiStepKind::Cargo {
+                args: &["deny", "--all-features", "check"],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "pure-Rust zero-C/asm local-jwt build-dep check",
+            kind: CiStepKind::PureRustLocalJwtBuildDepCheck {
+                args: &[
+                    "tree",
+                    "-p",
+                    "rs-enablebanking",
+                    "--no-default-features",
+                    "--features",
+                    "local-jwt",
+                    "-e",
+                    "build",
+                ],
+            },
+        },
+        CiStep {
+            label: "cargo test -p rs-enablebanking --lib --tests --no-default-features",
+            kind: CiStepKind::Cargo {
+                args: &[
+                    "test",
+                    "-p",
+                    "rs-enablebanking",
+                    "--lib",
+                    "--tests",
+                    "--no-default-features",
+                ],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "cargo test -p rs-enablebanking --lib --tests",
+            kind: CiStepKind::Cargo {
+                args: &["test", "-p", "rs-enablebanking", "--lib", "--tests"],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "cargo test -p rs-enablebanking --lib --tests --no-default-features --features local-jwt",
+            kind: CiStepKind::Cargo {
+                args: &[
+                    "test",
+                    "-p",
+                    "rs-enablebanking",
+                    "--lib",
+                    "--tests",
+                    "--no-default-features",
+                    "--features",
+                    "local-jwt",
+                ],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "cargo test --workspace --lib --bins --tests --all-features -- --skip doc_check_",
+            kind: CiStepKind::Cargo {
+                args: &[
+                    "test",
+                    "--workspace",
+                    "--lib",
+                    "--bins",
+                    "--tests",
+                    "--all-features",
+                    "--",
+                    "--skip",
+                    "doc_check_",
+                ],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "cargo xtask check-docs",
+            kind: CiStepKind::CheckDocs,
+        },
+        CiStep {
+            label: "RUSTDOCFLAGS=\"-D warnings\" cargo doc -p rs-enablebanking --no-deps --no-default-features",
+            kind: CiStepKind::Cargo {
+                args: &[
+                    "doc",
+                    "-p",
+                    "rs-enablebanking",
+                    "--no-deps",
+                    "--no-default-features",
+                ],
+                env: &[("RUSTDOCFLAGS", "-D warnings")],
+            },
+        },
+        CiStep {
+            label: "RUSTDOCFLAGS=\"-D warnings\" cargo doc --workspace --no-deps --all-features",
+            kind: CiStepKind::Cargo {
+                args: &["doc", "--workspace", "--no-deps", "--all-features"],
+                env: &[("RUSTDOCFLAGS", "-D warnings")],
+            },
+        },
+        CiStep {
+            label: "cargo test --doc -p rs-enablebanking --no-default-features",
+            kind: CiStepKind::Cargo {
+                args: &[
+                    "test",
+                    "--doc",
+                    "-p",
+                    "rs-enablebanking",
+                    "--no-default-features",
+                ],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "cargo test --doc -p rs-enablebanking",
+            kind: CiStepKind::Cargo {
+                args: &["test", "--doc", "-p", "rs-enablebanking"],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "cargo test --doc -p rs-enablebanking --no-default-features --features local-jwt",
+            kind: CiStepKind::Cargo {
+                args: &[
+                    "test",
+                    "--doc",
+                    "-p",
+                    "rs-enablebanking",
+                    "--no-default-features",
+                    "--features",
+                    "local-jwt",
+                ],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "cargo test --doc --workspace --all-features",
+            kind: CiStepKind::Cargo {
+                args: &["test", "--doc", "--workspace", "--all-features"],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "cargo test --workspace --all-features --tests doc_check_",
+            kind: CiStepKind::Cargo {
+                args: &[
+                    "test",
+                    "--workspace",
+                    "--all-features",
+                    "--tests",
+                    "doc_check_",
+                ],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "cargo package -p rs-enablebanking --list",
+            kind: CiStepKind::Cargo {
+                args: &["package", "-p", "rs-enablebanking", "--list"],
+                env: &[],
+            },
+        },
+        CiStep {
+            label: "cargo package -p rs-enablebanking --locked --allow-dirty",
+            kind: CiStepKind::Cargo {
+                args: &[
+                    "package",
+                    "-p",
+                    "rs-enablebanking",
+                    "--locked",
+                    "--allow-dirty",
+                ],
+                env: &[],
+            },
+        },
+    ]
+}
+
+/// Run the full local CI and documentation verification suite in order, stopping on first failure.
+pub fn run_ci(root: &Path) -> Result<(), Box<dyn StdError>> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let steps = ci_steps();
+    let total = steps.len();
+
+    for (idx, step) in steps.iter().enumerate() {
+        let step_num = idx + 1;
+        println!("==> [{step_num}/{total}] {}", step.label);
+        let _ = io::stdout().flush();
+
+        match step.kind {
+            CiStepKind::Cargo { args, env } => {
+                let mut cmd = Command::new(&cargo);
+                cmd.current_dir(root).args(args);
+                for &(key, val) in env {
+                    cmd.env(key, val);
+                }
+                let status = cmd.status()?;
+                if !status.success() {
+                    return Err(io::Error::other(format!(
+                        "CI step [{step_num}/{total}] failed ({}): exit status {status}",
+                        step.label
+                    ))
+                    .into());
+                }
+            }
+            CiStepKind::PureRustLocalJwtBuildDepCheck { args } => {
+                let output = Command::new(&cargo).current_dir(root).args(args).output()?;
+                if !output.status.success() {
+                    return Err(io::Error::other(format!(
+                        "CI step [{step_num}/{total}] failed ({}): {}",
+                        step.label,
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ))
+                    .into());
+                }
+                let stdout = String::from_utf8(output.stdout)?;
+                let forbidden = find_forbidden_build_deps(&stdout);
+                if !forbidden.is_empty() {
+                    return Err(io::Error::other(format!(
+                        "CI step [{step_num}/{total}] failed ({}): forbidden C/asm build dependencies detected in `local-jwt` graph: {}",
+                        step.label,
+                        forbidden.join(", ")
+                    ))
+                    .into());
+                }
+            }
+            CiStepKind::CheckDocs => {
+                run_check_docs(root).map_err(|err| {
+                    io::Error::other(format!(
+                        "CI step [{step_num}/{total}] failed ({}): {err}",
+                        step.label
+                    ))
+                })?;
+            }
+        }
+    }
+
+    println!("==> all {total} CI verification steps passed");
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1290,5 +1631,144 @@ mod tests {
                 "expected '{bad}' to fail"
             );
         }
+    }
+
+    #[test]
+    fn render_workspace_layout_emits_docs_relative_crate_links() {
+        let root = workspace_root().unwrap();
+        let layout = render_workspace_layout(&root).unwrap();
+        assert!(layout.contains("| [`crates/mockserver/`](../crates/mockserver/README.md) |"));
+        assert!(layout.contains("| [`crates/diagnose/`](../crates/diagnose/README.md) |"));
+        assert!(layout.contains("| [`crates/xtask/`](../crates/xtask/README.md) |"));
+        assert!(!layout.contains("](crates/"));
+        assert!(layout.contains("| `src/client.rs` |"));
+        assert!(layout.contains("| `src/models/` |"));
+    }
+
+    #[test]
+    fn render_updated_architecture_doc_updates_all_three_generated_blocks() {
+        let root = workspace_root().unwrap();
+        let template = format!(
+            "# Arch\r\n\
+             {WORKSPACE_LAYOUT_START_MARKER}\r\nSTALE_LAYOUT\r\n{WORKSPACE_LAYOUT_END_MARKER}\r\n\
+             {ROUTES_START_MARKER}\r\nSTALE_ROUTES\r\n{ROUTES_END_MARKER}\r\n\
+             {PSU_HEADERS_START_MARKER}\r\nSTALE_PSU\r\n{PSU_HEADERS_END_MARKER}\r\n",
+        );
+        let updated = render_updated_architecture_doc(&root, &template).unwrap();
+        assert!(!updated.contains("STALE_LAYOUT"));
+        assert!(!updated.contains("STALE_ROUTES"));
+        assert!(!updated.contains("STALE_PSU"));
+        assert!(updated.contains("[`crates/mockserver/`](../crates/mockserver/README.md)"));
+        assert!(updated.contains("`/accounts/{account_id}/transactions`"));
+        assert!(updated.contains("`Psu-Ip-Address`"));
+        assert!(updated.contains("\r\n"));
+    }
+
+    #[test]
+    fn ci_steps_cover_full_local_verification_matrix() {
+        let steps = ci_steps();
+        assert_eq!(steps.len(), 21);
+
+        assert_eq!(
+            steps[0].kind,
+            CiStepKind::Cargo {
+                args: &["fmt", "--all", "--", "--check"],
+                env: &[],
+            }
+        );
+        assert_eq!(
+            steps[5].kind,
+            CiStepKind::Cargo {
+                args: &["deny", "--all-features", "check"],
+                env: &[],
+            }
+        );
+        assert_eq!(
+            steps[6].kind,
+            CiStepKind::PureRustLocalJwtBuildDepCheck {
+                args: &[
+                    "tree",
+                    "-p",
+                    "rs-enablebanking",
+                    "--no-default-features",
+                    "--features",
+                    "local-jwt",
+                    "-e",
+                    "build",
+                ],
+            }
+        );
+        assert_eq!(steps[11].kind, CiStepKind::CheckDocs);
+        assert_eq!(
+            steps[12].kind,
+            CiStepKind::Cargo {
+                args: &[
+                    "doc",
+                    "-p",
+                    "rs-enablebanking",
+                    "--no-deps",
+                    "--no-default-features",
+                ],
+                env: &[("RUSTDOCFLAGS", "-D warnings")],
+            }
+        );
+        assert_eq!(
+            steps[13].kind,
+            CiStepKind::Cargo {
+                args: &["doc", "--workspace", "--no-deps", "--all-features"],
+                env: &[("RUSTDOCFLAGS", "-D warnings")],
+            }
+        );
+        assert_eq!(
+            steps[18].kind,
+            CiStepKind::Cargo {
+                args: &[
+                    "test",
+                    "--workspace",
+                    "--all-features",
+                    "--tests",
+                    "doc_check_",
+                ],
+                env: &[],
+            }
+        );
+        assert_eq!(
+            steps[20].kind,
+            CiStepKind::Cargo {
+                args: &[
+                    "package",
+                    "-p",
+                    "rs-enablebanking",
+                    "--locked",
+                    "--allow-dirty",
+                ],
+                env: &[],
+            }
+        );
+    }
+
+    #[test]
+    fn find_forbidden_build_deps_detects_only_standalone_c_asm_tokens() {
+        let clean = "\
+rs-enablebanking v0.1.0 (/Users/dev/cc/cmake/nasm/rs-enablebanking)
+├── account v0.1.0
+├── ecc-utils v1.0.0
+[build-dependencies]
+├── proc-macro2 v1.0.95
+└── syn v2.0.100
+";
+        assert!(find_forbidden_build_deps(clean).is_empty());
+
+        let dirty = "\
+rs-enablebanking v0.1.0 (/tmp/repo)
+[build-dependencies]
+├── cc v1.2.0
+├── cmake v0.1.54
+└── nasm-rs v0.3.0
+";
+        assert_eq!(
+            find_forbidden_build_deps(dirty),
+            vec!["cc".to_owned(), "cmake".to_owned(), "nasm".to_owned()]
+        );
     }
 }
