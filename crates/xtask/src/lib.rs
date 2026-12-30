@@ -15,6 +15,7 @@ use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use jiff::Timestamp;
@@ -899,6 +900,221 @@ pub fn run_check_docs(root: &Path) -> Result<(), Box<dyn StdError>> {
     }
 }
 
+/// Violation reported when a public API / CLI / feature diff did not update mapped docs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocImpactViolation {
+    /// Human-readable label of the affected area.
+    pub area_label: &'static str,
+    /// Changed code files that triggered the rule.
+    pub changed_code_files: Vec<String>,
+    /// Mapped documentation targets expected to be reviewed/updated.
+    pub expected_docs: Vec<&'static str>,
+}
+
+/// Return `true` if a unified diff hunk (`git diff -U0`) modifies a user-facing surface
+/// (public Rust items, Cargo features/MSRV, CLI flags, or wire serde attributes).
+#[must_use]
+pub fn diff_touches_user_facing_surface(path: &str, unified_diff: &str) -> bool {
+    for raw_line in unified_diff.lines() {
+        if raw_line.starts_with("+++") || raw_line.starts_with("---") {
+            continue;
+        }
+        let Some(body) = raw_line
+            .strip_prefix('+')
+            .or_else(|| raw_line.strip_prefix('-'))
+        else {
+            continue;
+        };
+        let trimmed = body.trim();
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue;
+        }
+
+        if path == "Cargo.toml" {
+            if trimmed.starts_with("rust-version")
+                || trimmed.starts_with("[features]")
+                || trimmed.starts_with("default ")
+                || trimmed.starts_with("default=")
+                || trimmed.contains("dep:")
+            {
+                return true;
+            }
+            continue;
+        }
+
+        if path.ends_with(".rs") {
+            // Public Rust API items (excluding crate/super-restricted visibility).
+            if trimmed.starts_with("pub ") && !trimmed.starts_with("pub(") {
+                return true;
+            }
+            // Wire serde attribute changes in models.
+            if path.starts_with("src/models/") && trimmed.starts_with("#[serde(") {
+                return true;
+            }
+            // CLI flag or usage text changes in `crates/diagnose/src/`.
+            if path.starts_with("crates/diagnose/src/") && trimmed.contains("\"--") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Return `true` if any commit message contains an explicit `Docs: none` opt-out trailer.
+#[must_use]
+pub fn has_docs_none_trailer(commit_messages: &str) -> bool {
+    commit_messages.lines().any(|line| {
+        let lower = line.trim().to_ascii_lowercase();
+        lower == "docs: none"
+            || lower.starts_with("docs: none ")
+            || lower.starts_with("docs: none-")
+            || lower.starts_with("docs: none—")
+            || lower.starts_with("docs: none:")
+    })
+}
+
+fn path_matches_prefix(path: &str, prefix: &str) -> bool {
+    if prefix.ends_with('/') {
+        path.starts_with(prefix)
+    } else {
+        path == prefix
+    }
+}
+
+/// Evaluate [`DOC_IMPACT_RULES`] against a set of changed files and per-file unified diffs.
+#[must_use]
+pub fn evaluate_doc_impact<F>(
+    changed_files: &[String],
+    allow_skip: bool,
+    commit_messages: &str,
+    mut diff_for_file: F,
+) -> Vec<DocImpactViolation>
+where
+    F: FnMut(&str) -> String,
+{
+    if allow_skip || has_docs_none_trailer(commit_messages) {
+        return Vec::new();
+    }
+
+    let changed_set: BTreeSet<&str> = changed_files.iter().map(String::as_str).collect();
+    let mut violations = Vec::new();
+
+    for rule in DOC_IMPACT_RULES {
+        let matching_code: Vec<String> = changed_files
+            .iter()
+            .filter(|file| {
+                rule.code_prefixes
+                    .iter()
+                    .any(|prefix| path_matches_prefix(file, prefix))
+            })
+            .cloned()
+            .collect();
+
+        if matching_code.is_empty() {
+            continue;
+        }
+
+        let surface_changed = matching_code
+            .iter()
+            .any(|file| diff_touches_user_facing_surface(file, &diff_for_file(file)));
+        if !surface_changed {
+            continue;
+        }
+
+        // At least one non-code doc target (or `//!` crate doc update for `src/lib.rs`) must be touched.
+        let doc_updated = rule.doc_targets.iter().any(|target| {
+            if !changed_set.contains(target) {
+                return false;
+            }
+            if *target == "src/lib.rs" && matching_code.iter().any(|f| f == "src/lib.rs") {
+                return diff_for_file("src/lib.rs").lines().any(|l| {
+                    (l.starts_with('+') || l.starts_with('-'))
+                        && l[1..].trim_start().starts_with("//!")
+                });
+            }
+            true
+        });
+
+        if !doc_updated {
+            violations.push(DocImpactViolation {
+                area_label: rule.area_label,
+                changed_code_files: matching_code,
+                expected_docs: rule.doc_targets.to_vec(),
+            });
+        }
+    }
+
+    violations
+}
+
+fn run_git(root: &Path, args: &[&str]) -> Result<String, Box<dyn StdError>> {
+    let output = Command::new("git").current_dir(root).args(args).output()?;
+    if !output.status.success() {
+        return Err(io::Error::other(format!(
+            "git {} failed: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+        .into());
+    }
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+/// Check PR/branch git diff against `base_ref` using [`DOC_IMPACT_RULES`].
+pub fn run_check_doc_impact(
+    root: &Path,
+    base_ref: &str,
+    allow_skip: bool,
+) -> Result<(), Box<dyn StdError>> {
+    let range = format!("{base_ref}...HEAD");
+    let changed_raw = run_git(root, &["diff", "--name-only", &range])?;
+    let changed_files: Vec<String> = changed_raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(ToOwned::to_owned)
+        .collect();
+
+    if changed_files.is_empty() {
+        println!("no changed files relative to {base_ref}");
+        return Ok(());
+    }
+
+    let log_range = format!("{base_ref}..HEAD");
+    let commit_messages = run_git(root, &["log", "--format=%B", &log_range]).unwrap_or_default();
+
+    let violations = evaluate_doc_impact(&changed_files, allow_skip, &commit_messages, |file| {
+        run_git(root, &["diff", "-U0", &range, "--", file]).unwrap_or_default()
+    });
+
+    if violations.is_empty() {
+        println!(
+            "doc-impact check passed for {} changed file(s) against {base_ref}",
+            changed_files.len()
+        );
+        return Ok(());
+    }
+
+    let mut report = String::from(
+        "public API / CLI / feature changes detected without matching documentation updates:\n",
+    );
+    for v in &violations {
+        let _ = writeln!(
+            report,
+            "  - Area: {}\n    Changed code: {}\n    Expected docs: {}",
+            v.area_label,
+            v.changed_code_files.join(", "),
+            v.expected_docs.join(", "),
+        );
+    }
+    report.push_str(
+        "\nUpdate the relevant documentation (start with `cargo xtask update-docs`), \
+         or opt out explicitly with the `docs-not-needed` PR label or a `Docs: none — <reason>` commit trailer.",
+    );
+
+    Err(io::Error::other(report).into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -940,5 +1156,62 @@ mod tests {
         assert!(updated.contains("`EXPIRED_SESSION`"));
         assert!(!updated.contains("STALE_PLACEHOLDER_CONTENT"));
         assert!(updated.contains("\r\n"));
+    }
+
+    #[test]
+    fn doc_impact_skips_internal_refactors_and_flags_undocumented_public_api_changes() {
+        let changed = vec!["src/client.rs".to_owned()];
+
+        // Pure internal refactor (no `pub ` item changed) -> zero violations.
+        let refactor_violations = evaluate_doc_impact(&changed, false, "", |_| {
+            "+fn internal_helper() {}\n-fn old_internal() {}\n".to_owned()
+        });
+        assert!(refactor_violations.is_empty());
+
+        // Public API change without doc update -> violation reported.
+        let api_violations = evaluate_doc_impact(&changed, false, "", |_| {
+            "+pub async fn new_endpoint(&self) {}\n".to_owned()
+        });
+        assert_eq!(api_violations.len(), 1);
+        assert!(api_violations[0].expected_docs.contains(&"README.md"));
+
+        // Explicit commit trailer opt-out -> zero violations.
+        let opted_out = evaluate_doc_impact(
+            &changed,
+            false,
+            "feat(client): add helper\n\nDocs: none — self-explanatory alias\n",
+            |_| "+pub async fn new_endpoint(&self) {}\n".to_owned(),
+        );
+        assert!(opted_out.is_empty());
+
+        // Explicit --allow-skip (PR label) -> zero violations.
+        let label_skipped = evaluate_doc_impact(&changed, true, "", |_| {
+            "+pub async fn new_endpoint(&self) {}\n".to_owned()
+        });
+        assert!(label_skipped.is_empty());
+
+        // Public API change WITH mapped doc updated -> zero violations.
+        let with_doc = vec![
+            "src/client.rs".to_owned(),
+            "docs/architecture.md".to_owned(),
+        ];
+        let satisfied = evaluate_doc_impact(&with_doc, false, "", |_| {
+            "+pub async fn new_endpoint(&self) {}\n".to_owned()
+        });
+        assert!(satisfied.is_empty());
+    }
+
+    #[test]
+    fn doc_impact_detects_cli_flag_changes() {
+        let changed = vec!["crates/diagnose/src/lib.rs".to_owned()];
+        let violations = evaluate_doc_impact(&changed, false, "", |_| {
+            "+\"--new-flag\" => {}\n".to_owned()
+        });
+        assert_eq!(violations.len(), 1);
+        assert!(
+            violations[0]
+                .expected_docs
+                .contains(&"crates/diagnose/README.md")
+        );
     }
 }

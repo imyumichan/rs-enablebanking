@@ -52,13 +52,40 @@ jobs:
       - name: "Doctests (workspace, all features — includes Markdown guides)"
         run: cargo test --doc --workspace --all-features
 
+      - name: "Generated docs drift check (xtask)"
+        run: cargo xtask check-docs
+
       - name: "Doc synchronization & link integrity checks"
         run: |
           set -o pipefail
           out="$(cargo test --workspace --all-features --tests doc_check_ | tee /dev/stderr)"
           matched="$(printf '%s\n' "$out" | grep -cE '^test doc_check_.* \.\.\. ok$' || true)"
           echo "Verified $matched doc_check_* tests."
-          if [ "$matched" -lt 4 ]; then
-            echo "Expected at least 4 doc_check_* tests to execute, found $matched!"
+          if [ "$matched" -lt 9 ]; then
+            echo "Expected at least 9 doc_check_* tests to execute, found $matched!"
             exit 1
+          fi
+
+  doc-impact:
+    name: "Docs: Public API & CLI Doc-Impact Gate"
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: "Enforce Code-to-Documentation mapping for user-facing diffs"
+        env:
+          HAS_SKIP_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'docs-not-needed') }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$HAS_SKIP_LABEL" = "true" ]; then
+            cargo xtask check-doc-impact --base "origin/${BASE_REF}" --allow-skip
+          else
+            cargo xtask check-doc-impact --base "origin/${BASE_REF}"
           fi

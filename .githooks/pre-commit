@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 
+cargo xtask check-docs
 cargo test -p rs-enablebanking --no-default-features
 cargo test -p rs-enablebanking
 cargo test -p rs-enablebanking --no-default-features --features local-jwt

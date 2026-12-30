@@ -1,0 +1,47 @@
+name: Docs Autofix
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  autofix-docs:
+    name: "Auto-refresh generated docs via xtask"
+    # Only run on same-repository PRs (never untrusted forks) or manual dispatch.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: "Refresh generated documentation sections"
+        run: cargo xtask update-docs
+
+      - name: "Commit refreshed docs if changed"
+        run: |
+          if git diff --quiet; then
+            echo "Generated docs are already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "docs(xtask): refresh generated documentation sections"
+          git push

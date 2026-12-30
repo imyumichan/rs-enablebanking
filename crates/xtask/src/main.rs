@@ -9,23 +9,26 @@
 
 use std::process::ExitCode;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Task {
     UpdateDocs,
     CheckDocs,
+    CheckDocImpact { base: String, allow_skip: bool },
     Help,
 }
 
 fn usage() -> &'static str {
     concat!(
-        "Usage: cargo xtask <TASK>\n",
+        "Usage: cargo xtask <TASK> [OPTIONS]\n",
         "\n",
         "Tasks:\n",
-        "  update-docs   Refresh all generated documentation sections from code\n",
-        "  check-docs    Fail if any generated documentation section is out of date\n",
+        "  update-docs                         Refresh all generated documentation sections from code\n",
+        "  check-docs                          Fail if any generated documentation section is out of date\n",
+        "  check-doc-impact --base <ref>       Check whether public API / CLI / feature diffs updated mapped docs\n",
+        "                   [--allow-skip]     Skip impact failure (e.g. when PR has `docs-not-needed` label)\n",
         "\n",
         "Options:\n",
-        "  -h, --help    Show this help message",
+        "  -h, --help                          Show this help message",
     )
 }
 
@@ -38,14 +41,46 @@ where
     let Some(cmd) = iter.next() else {
         return Err("missing task name".to_owned());
     };
-    if let Some(extra) = iter.next() {
-        return Err(format!("unexpected extra argument '{}'", extra.as_ref()));
-    }
 
     match cmd.as_ref() {
-        "update-docs" => Ok(Task::UpdateDocs),
-        "check-docs" => Ok(Task::CheckDocs),
-        "-h" | "--help" => Ok(Task::Help),
+        "update-docs" => {
+            if let Some(extra) = iter.next() {
+                return Err(format!("unexpected extra argument '{}'", extra.as_ref()));
+            }
+            Ok(Task::UpdateDocs)
+        }
+        "check-docs" => {
+            if let Some(extra) = iter.next() {
+                return Err(format!("unexpected extra argument '{}'", extra.as_ref()));
+            }
+            Ok(Task::CheckDocs)
+        }
+        "check-doc-impact" => {
+            let mut base: Option<String> = None;
+            let mut allow_skip = false;
+            while let Some(arg) = iter.next() {
+                match arg.as_ref() {
+                    "--base" => {
+                        let val = iter
+                            .next()
+                            .ok_or_else(|| "missing value for --base".to_owned())?;
+                        base = Some(val.as_ref().to_owned());
+                    }
+                    "--allow-skip" => allow_skip = true,
+                    other => {
+                        return Err(format!("unknown option for check-doc-impact: '{other}'"));
+                    }
+                }
+            }
+            let base = base.ok_or_else(|| "check-doc-impact requires --base <ref>".to_owned())?;
+            Ok(Task::CheckDocImpact { base, allow_skip })
+        }
+        "-h" | "--help" => {
+            if let Some(extra) = iter.next() {
+                return Err(format!("unexpected extra argument '{}'", extra.as_ref()));
+            }
+            Ok(Task::Help)
+        }
         other => Err(format!("unknown task '{other}'")),
     }
 }
@@ -82,6 +117,17 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Task::CheckDocImpact { base, allow_skip } => {
+            match xtask::workspace_root()
+                .and_then(|root| xtask::run_check_doc_impact(&root, &base, allow_skip))
+            {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
     }
 }
 
@@ -93,6 +139,20 @@ mod tests {
     fn parse_task_handles_valid_and_invalid_inputs() {
         assert_eq!(parse_task(["update-docs"]), Ok(Task::UpdateDocs));
         assert_eq!(parse_task(["check-docs"]), Ok(Task::CheckDocs));
+        assert_eq!(
+            parse_task(["check-doc-impact", "--base", "origin/main"]),
+            Ok(Task::CheckDocImpact {
+                base: "origin/main".to_owned(),
+                allow_skip: false,
+            })
+        );
+        assert_eq!(
+            parse_task(["check-doc-impact", "--base", "main", "--allow-skip"]),
+            Ok(Task::CheckDocImpact {
+                base: "main".to_owned(),
+                allow_skip: true,
+            })
+        );
         assert_eq!(parse_task(["-h"]), Ok(Task::Help));
         assert_eq!(parse_task(["--help"]), Ok(Task::Help));
 
@@ -100,5 +160,7 @@ mod tests {
         assert!(parse_task(["help"]).is_err());
         assert!(parse_task(["bogus"]).is_err());
         assert!(parse_task(["update-docs", "extra"]).is_err());
+        assert!(parse_task(["check-doc-impact"]).is_err());
+        assert!(parse_task(["check-doc-impact", "--base"]).is_err());
     }
 }
