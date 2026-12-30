@@ -12,11 +12,19 @@ use mockserver::MockServer;
 use mockserver::scenarios::DUMMY_TX_HANDLE_1;
 use rs_enablebanking::{
     AspspsFilter, AuthCallbackOutcome, AuthTokenError, BalancePreference, BearerToken, BoxFuture,
-    Client, CountryCode, DateRange, PaginationOptions, PendingAuth, PsuHeaders, PsuType,
+    Client, Clock, CountryCode, DateRange, PaginationOptions, PendingAuth, PsuHeaders, PsuType,
     RevocationOutcome, Service, SessionEndReason, SessionRecord, SessionStatus, StartAuthRequest,
     TokenProvider, TransactionHandle, TransactionsQuery, compute_valid_until,
     fingerprint_transactions, parse_auth_callback, reconcile_session_accounts, select_balance,
 };
+
+struct FixedClock(Timestamp);
+
+impl Clock for FixedClock {
+    fn now(&self) -> Timestamp {
+        self.0
+    }
+}
 
 struct InProcessTokenProvider;
 
@@ -205,9 +213,11 @@ async fn run_full_dummy_account_protocol(client: &Client, server: &MockServer) {
 
 #[tokio::test]
 async fn dummy_account_full_protocol_in_process() {
+    let fixed_now: Timestamp = "2026-12-27T12:00:00Z".parse().unwrap();
     let server = MockServer::new();
     let client = Client::builder(Arc::new(InProcessTokenProvider))
         .transport(Arc::new(server.clone()))
+        .clock(Arc::new(FixedClock(fixed_now)))
         .build()
         .unwrap();
 
@@ -275,9 +285,11 @@ async fn dummy_account_full_protocol_over_real_loopback_http_with_rs256_verifica
             .build()
             .unwrap(),
     );
+    let fixed_now: Timestamp = "2026-12-27T12:00:00Z".parse().unwrap();
     let client = Client::builder(provider)
         .transport(transport)
         .base_url(running.base_url())
+        .clock(Arc::new(FixedClock(fixed_now)))
         .build()
         .unwrap();
 

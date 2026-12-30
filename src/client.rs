@@ -251,7 +251,8 @@ impl Client {
     ///
     /// # Errors
     /// - [`Error::InvalidConfig`] if `request.redirect_url` is not `https://` (unless test
-    ///   override is enabled) or if request serialization fails.
+    ///   override is enabled), if `request.access.valid_until` is not in the future relative
+    ///   to the configured [`Clock`], or if request serialization fails.
     /// - [`Error::ApplicationAuth`] if the `redirect_url` is not whitelisted
     ///   (`REDIRECT_URI_NOT_ALLOWED`) or JWT auth fails.
     /// - [`Error::AuthToken`], [`Error::Transport`], [`Error::InvalidResponse`], or another
@@ -263,6 +264,13 @@ impl Client {
         let allow_insecure =
             request.allow_insecure_redirect_url || self.inner.allow_insecure_redirect_urls;
         validate_redirect_url(&request.redirect_url, allow_insecure)?;
+
+        let now = self.inner.clock.now();
+        if request.access.valid_until <= now {
+            return Err(Error::InvalidConfig(
+                "access.valid_until must be in the future".into(),
+            ));
+        }
 
         let response = self
             .execute_json_request(

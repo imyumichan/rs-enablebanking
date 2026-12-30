@@ -14,12 +14,20 @@ use mockserver::scenarios::{
 };
 use rs_enablebanking::{
     AccountUid, AspspsFilter, AuthCallbackOutcome, AuthTokenError, BalancePreference,
-    BalanceStatus, BearerToken, BoxFuture, Client, CountryCode, Error, FetchCompleteness,
+    BalanceStatus, BearerToken, BoxFuture, Client, Clock, CountryCode, Error, FetchCompleteness,
     PaginationOptions, PsuHeaders, StartAuthRequest, TokenProvider, TransactionStatus,
     TransactionsFetchStrategy, TransactionsQuery, compute_valid_until, fingerprint_transactions,
     parse_auth_callback, select_balance,
 };
 use rust_decimal::Decimal;
+
+struct FixedClock(Timestamp);
+
+impl Clock for FixedClock {
+    fn now(&self) -> Timestamp {
+        self.0
+    }
+}
 
 struct DummyTokenProvider;
 
@@ -35,15 +43,16 @@ impl TokenProvider for DummyTokenProvider {
 }
 
 async fn setup_authorized_client(server: &MockServer) -> Client {
+    let now: Timestamp = "2026-12-27T12:00:00Z".parse().unwrap();
     let client = Client::builder(Arc::new(DummyTokenProvider))
         .transport(Arc::new(server.clone()))
+        .clock(Arc::new(FixedClock(now)))
         .build()
         .unwrap();
     let bank = &client
         .aspsps(&AspspsFilter::new().country(CountryCode::new("DE").unwrap()))
         .await
         .unwrap()[0];
-    let now: Timestamp = "2026-12-27T12:00:00Z".parse().unwrap();
     let valid_until = compute_valid_until(bank, now, SignedDuration::from_hours(1)).unwrap();
     let req = StartAuthRequest::builder(
         bank.aspsp_ref(),

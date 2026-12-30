@@ -8,9 +8,17 @@ use jiff::{SignedDuration, Timestamp};
 use mockserver::MockServer;
 use rs_enablebanking::{
     AspspRef, AuthCallbackOutcome, AuthTokenError, AuthorizationId, BearerToken, BoxFuture, Client,
-    CountryCode, Error, PENDING_AUTH_FORMAT, PendingAuth, PsuType, StartAuthRequest, TokenProvider,
-    generate_csrf_state, parse_auth_callback,
+    Clock, CountryCode, Error, PENDING_AUTH_FORMAT, PendingAuth, PsuType, StartAuthRequest,
+    TokenProvider, generate_csrf_state, parse_auth_callback,
 };
+
+struct FixedClock(Timestamp);
+
+impl Clock for FixedClock {
+    fn now(&self) -> Timestamp {
+        self.0
+    }
+}
 
 struct StaticTokenProvider {
     token: String,
@@ -170,15 +178,16 @@ fn pending_auth_psu_type_wire_format_and_lossless_roundtrip() {
 
 #[tokio::test]
 async fn start_authorization_propagates_psu_type_into_pending_auth() {
+    let fixed_now: Timestamp = "2026-12-27T10:00:00Z".parse().unwrap();
     let server = MockServer::new();
     let client = Client::builder(Arc::new(StaticTokenProvider::new("jwt-start-auth")))
         .transport(Arc::new(server))
+        .clock(Arc::new(FixedClock(fixed_now)))
         .build()
         .unwrap();
 
     let aspsp = AspspRef::new("Dummy Bank AG", CountryCode::new("DE").unwrap()).unwrap();
-    let valid_until: Timestamp =
-        "2026-12-27T10:00:00Z".parse::<Timestamp>().unwrap() + SignedDuration::from_hours(24);
+    let valid_until: Timestamp = fixed_now + SignedDuration::from_hours(24);
 
     for psu_type in [
         Some(PsuType::Personal),

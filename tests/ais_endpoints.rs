@@ -10,11 +10,19 @@ use mockserver::MockServer;
 use mockserver::scenarios::{DUMMY_TX_HANDLE_1, DUMMY_UID_CHECKING_S1, RevocationScenario};
 use rs_enablebanking::{
     AccountResource, AccountUid, AspspsFilter, AuthCallbackOutcome, AuthTokenError, BearerToken,
-    BoxFuture, Client, CountryCode, Currency, Error, IdentificationHash, PsuHeaders, PsuMode,
-    PsuType, ReconciliationStrategy, RevocationOutcome, SESSION_RECORD_FORMAT, Service,
+    BoxFuture, Client, Clock, CountryCode, Currency, Error, IdentificationHash, PsuHeaders,
+    PsuMode, PsuType, ReconciliationStrategy, RevocationOutcome, SESSION_RECORD_FORMAT, Service,
     SessionEndReason, SessionRecord, SessionStatus, StartAuthRequest, TokenProvider,
     TransactionHandle, compute_valid_until, parse_auth_callback, reconcile_session_accounts,
 };
+
+struct FixedClock(Timestamp);
+
+impl Clock for FixedClock {
+    fn now(&self) -> Timestamp {
+        self.0
+    }
+}
 
 struct DummyTokenProvider;
 
@@ -29,8 +37,10 @@ impl TokenProvider for DummyTokenProvider {
 }
 
 fn test_client(server: &MockServer) -> Client {
+    let fixed_now: Timestamp = "2026-10-24T12:00:00Z".parse().unwrap();
     Client::builder(Arc::new(DummyTokenProvider))
         .transport(Arc::new(server.clone()))
+        .clock(Arc::new(FixedClock(fixed_now)))
         .build()
         .unwrap()
 }

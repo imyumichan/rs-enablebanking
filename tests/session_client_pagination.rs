@@ -51,8 +51,10 @@ impl Clock for FixedClock {
 }
 
 fn test_client(server: &MockServer) -> Client {
+    let fixed_now: Timestamp = "2026-12-28T12:00:00Z".parse().unwrap();
     Client::builder(Arc::new(DummyTokenProvider))
         .transport(Arc::new(server.clone()))
+        .clock(Arc::new(FixedClock(fixed_now)))
         .build()
         .unwrap()
 }
@@ -624,8 +626,10 @@ async fn start_authorization_enforces_and_overrides_insecure_redirect_urls() {
     assert!(server.recorded_requests().is_empty());
 
     // When sent via Client with allow_insecure_redirect_urls_for_tests(true)
+    let fixed_now: Timestamp = "2026-12-28T12:00:00Z".parse().unwrap();
     let permissive_client = Client::builder(Arc::new(DummyTokenProvider))
         .transport(Arc::new(server.clone()))
+        .clock(Arc::new(FixedClock(fixed_now)))
         .allow_insecure_redirect_urls_for_tests(true)
         .build()
         .unwrap();
@@ -649,6 +653,37 @@ async fn start_authorization_enforces_and_overrides_insecure_redirect_urls() {
         .unwrap_err();
     assert!(matches!(custom_err, Error::InvalidConfig(_)));
     assert_eq!(server.recorded_requests().len(), 1);
+}
+
+#[tokio::test]
+async fn start_authorization_rejects_past_or_current_valid_until_pre_flight() {
+    let fixed_now: Timestamp = "2026-12-28T12:00:00Z".parse().unwrap();
+    let server = MockServer::new();
+    // Use FailingTokenProvider so any attempt to obtain a JWT before validation would fail
+    // with Error::AuthToken instead of Error::InvalidConfig.
+    let client = Client::builder(Arc::new(FailingTokenProvider))
+        .transport(Arc::new(server.clone()))
+        .clock(Arc::new(FixedClock(fixed_now)))
+        .build()
+        .unwrap();
+
+    for invalid_ts in [fixed_now, fixed_now - SignedDuration::from_secs(1)] {
+        let req = StartAuthRequest::builder(
+            sample_aspsp_ref(),
+            "https://app.example.test/callback",
+            invalid_ts,
+        )
+        .build()
+        .unwrap();
+
+        let err = client.start_authorization(&req).await.unwrap_err();
+        assert!(
+            matches!(err, Error::InvalidConfig(ref msg) if msg.contains("valid_until")),
+            "expected InvalidConfig mentioning valid_until for {invalid_ts}, got {err:?}"
+        );
+    }
+
+    assert!(server.recorded_requests().is_empty());
 }
 
 #[tokio::test]
