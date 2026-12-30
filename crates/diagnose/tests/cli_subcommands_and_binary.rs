@@ -252,6 +252,17 @@ fn assert_mode_0600(path: &Path) {
 #[cfg(not(unix))]
 fn assert_mode_0600(_path: &Path) {}
 
+fn assert_saved_private_file_notice(stderr: &str, label: &str) {
+    #[cfg(unix)]
+    let expected = format!("Saved {label} (mode 0600) to");
+    #[cfg(not(unix))]
+    let expected = format!("Saved {label} to");
+    assert!(
+        stderr.contains(&expected),
+        "expected stderr to contain '{expected}', got:\n{stderr}"
+    );
+}
+
 // ============================================================================
 // A. Help & Global Flag Validation (`run_cli`)
 // ============================================================================
@@ -644,7 +655,7 @@ async fn subcommand_auth_start_human_json_and_nested_dir() {
     );
     assert!(human.stdout.contains("Authorization ID: auth-dummy-"));
     assert!(human.stdout.contains("Consent valid until (UTC):"));
-    assert!(human.stderr.contains("Saved PendingAuth (mode 0600) to"));
+    assert_saved_private_file_notice(&human.stderr, "PendingAuth");
     assert!(nested_human.exists());
     assert_mode_0600(&nested_human);
     let parsed_pending =
@@ -680,7 +691,7 @@ async fn subcommand_auth_start_human_json_and_nested_dir() {
         json_val["data"]["pending_path"],
         nested_json.display().to_string()
     );
-    assert!(stderr.contains("Saved PendingAuth (mode 0600) to"));
+    assert_saved_private_file_notice(&stderr, "PendingAuth");
     assert!(nested_json.exists());
     assert_mode_0600(&nested_json);
 
@@ -781,11 +792,7 @@ async fn subcommand_auth_complete_authorized_denied_and_empty_accounts() {
             .stdout
             .contains("Session created successfully (4 total accounts, 3 queryable, valid until")
     );
-    assert!(
-        out_human
-            .stderr
-            .contains("Saved SessionRecord (mode 0600) to")
-    );
+    assert_saved_private_file_notice(&out_human.stderr, "SessionRecord");
     assert!(!out_human.stderr.contains("HINT:"));
     assert!(session_human.exists());
     assert_mode_0600(&session_human);
@@ -816,7 +823,7 @@ async fn subcommand_auth_complete_authorized_denied_and_empty_accounts() {
         val_json["data"]["session_path"],
         session_json.display().to_string()
     );
-    assert!(stderr_json.contains("Saved SessionRecord (mode 0600) to"));
+    assert_saved_private_file_notice(&stderr_json, "SessionRecord");
     assert!(session_json.exists());
     assert_mode_0600(&session_json);
 

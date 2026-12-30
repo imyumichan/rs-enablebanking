@@ -496,11 +496,7 @@ async fn cmd_auth_start<W1: Write, W2: Write>(
 
     if let Some(path) = &pending_out {
         write_private_file(path, pending_json.as_bytes())?;
-        let _ = writeln!(
-            stderr,
-            "Saved PendingAuth (mode 0600) to {}",
-            path.display()
-        );
+        let _ = writeln!(stderr, "{}", saved_private_file_notice("PendingAuth", path));
     }
 
     if cfg.json {
@@ -625,8 +621,8 @@ async fn cmd_auth_complete<W1: Write, W2: Write>(
         write_private_file(path, record_json.as_bytes())?;
         let _ = writeln!(
             stderr,
-            "Saved SessionRecord (mode 0600) to {}",
-            path.display()
+            "{}",
+            saved_private_file_notice("SessionRecord", path)
         );
     }
 
@@ -1366,6 +1362,17 @@ fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     }
 
     Ok(())
+}
+
+fn saved_private_file_notice(label: &str, path: &Path) -> String {
+    #[cfg(unix)]
+    {
+        format!("Saved {label} (mode 0600) to {}", path.display())
+    }
+    #[cfg(not(unix))]
+    {
+        format!("Saved {label} to {}", path.display())
+    }
 }
 
 fn emit_json<W: Write>(stdout: &mut W, command: &str, data: Value) -> Result<(), String> {
