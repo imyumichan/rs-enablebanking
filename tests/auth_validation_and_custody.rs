@@ -882,7 +882,6 @@ fn session_id_validation_trimming_serde_and_hash_eq_consistency() {
 
 #[cfg(feature = "local-jwt")]
 mod local_rsa_custody_tests {
-    use std::convert::Infallible;
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -892,37 +891,13 @@ mod local_rsa_custody_tests {
     use base64::Engine as _;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use jiff::{SignedDuration, Timestamp};
-    use rand::RngCore;
     use rs_enablebanking::{
         ApplicationId, AuthTokenError, Clock, LocalRsaTokenProvider, TokenProvider,
     };
     use rsa::pkcs1::{EncodeRsaPrivateKey, LineEnding};
     use rsa::pkcs8::EncodePrivateKey;
-    use rsa::rand_core::{TryCryptoRng, TryRng};
     use rsa::sha2::Sha256;
     use rsa::{Generate, PrivateKey};
-
-    /// Adapter bridging `rand 0.9`'s `rand::rng()` to `rsa 0.10`'s `rand_core 0.10` traits.
-    struct TestCryptoRng;
-
-    impl TryRng for TestCryptoRng {
-        type Error = Infallible;
-
-        fn try_next_u32(&mut self) -> std::result::Result<u32, Self::Error> {
-            Ok(rand::rng().next_u32())
-        }
-
-        fn try_next_u64(&mut self) -> std::result::Result<u64, Self::Error> {
-            Ok(rand::rng().next_u64())
-        }
-
-        fn try_fill_bytes(&mut self, dst: &mut [u8]) -> std::result::Result<(), Self::Error> {
-            rand::rng().fill_bytes(dst);
-            Ok(())
-        }
-    }
-
-    impl TryCryptoRng for TestCryptoRng {}
 
     struct GeneratedKeypair {
         key: PrivateKey,
@@ -953,8 +928,8 @@ mod local_rsa_custody_tests {
     fn weak_1024_keypair() -> &'static GeneratedKeypair {
         static WEAK: OnceLock<GeneratedKeypair> = OnceLock::new();
         WEAK.get_or_init(|| {
-            let mut rng = TestCryptoRng;
-            let key = PrivateKey::new(&mut rng, 1024).expect("generate weak 1024-bit RSA key");
+            let key =
+                PrivateKey::new(&mut rand::rng(), 1024).expect("generate weak 1024-bit RSA key");
             let pkcs8_pem = key
                 .to_pkcs8_pem(LineEnding::LF)
                 .expect("encode 1024-bit PKCS#8 PEM")

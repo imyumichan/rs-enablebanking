@@ -4,7 +4,7 @@
 use std::fmt;
 
 use jiff::Timestamp;
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
