@@ -728,6 +728,44 @@ fn transport_http_request_and_response_redact_query_auth_headers_and_body() {
         ],
     );
 
+    let no_host_request = HttpRequest {
+        method: HttpMethod::Get,
+        url: "data:text/plain,abc?secret=CANARY_NO_HOST_QUERY_111".to_owned(),
+        authorization: None,
+        headers: Vec::new(),
+        body: None,
+    };
+    assert_debug_redacted(
+        &no_host_request,
+        &["CANARY_NO_HOST_QUERY_111"],
+        &[
+            "HttpRequest",
+            "url: \"data://<no-host>text/plain,abc\"",
+            "has_authorization: false",
+            "header_count: 0",
+            "body_len: 0",
+        ],
+    );
+
+    let plain_no_host_request = HttpRequest {
+        method: HttpMethod::Get,
+        url: "data:text/plain,abc".to_owned(),
+        authorization: None,
+        headers: Vec::new(),
+        body: None,
+    };
+    assert_debug_redacted(
+        &plain_no_host_request,
+        &[],
+        &[
+            "HttpRequest",
+            "url: \"data://<no-host>text/plain,abc\"",
+            "has_authorization: false",
+            "header_count: 0",
+            "body_len: 0",
+        ],
+    );
+
     let resp_body =
         br#"{"iban":"DE89CANARYRESPBODYIB01","name":"CANARY_HTTP_RESP_NAME_108"}"#.to_vec();
     let resp_body_len = resp_body.len();

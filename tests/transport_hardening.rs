@@ -184,11 +184,29 @@ mod http_tests {
         let transport = HttpTransport::new()
             .unwrap()
             .allow_insecure_loopback_for_tests(true);
-        let err = transport
-            .send(get_request("http://example.com/x"))
-            .await
-            .unwrap_err();
-        assert_eq!(err.kind, TransportErrorKind::InsecureUrl);
+
+        for url in [
+            "http://example.com/x",
+            "http://127.0.0.2/x",
+            "ftp://127.0.0.1/x",
+        ] {
+            let err = transport.send(get_request(url)).await.unwrap_err();
+            assert_eq!(err.kind, TransportErrorKind::InsecureUrl);
+        }
+    }
+
+    #[tokio::test]
+    async fn send_rejects_loopback_http_by_default_without_opt_in() {
+        let transport = HttpTransport::new().unwrap();
+
+        for url in [
+            "http://127.0.0.1:8080/x",
+            "http://[::1]:8080/x",
+            "http://localhost:8080/x",
+        ] {
+            let err = transport.send(get_request(url)).await.unwrap_err();
+            assert_eq!(err.kind, TransportErrorKind::InsecureUrl);
+        }
     }
 
     #[tokio::test]
